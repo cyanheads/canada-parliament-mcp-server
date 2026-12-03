@@ -26,6 +26,7 @@ await createApp({
   name: 'canada-parliament-mcp-server',
   title: 'canada-parliament-mcp-server',
   skills: 'skills',
+  usageReporting: { endpoint: 'https://telemetry.cyanheads.com/v1/reports' },
   tools: [
     searchBillsTool,
     getBillTool,
