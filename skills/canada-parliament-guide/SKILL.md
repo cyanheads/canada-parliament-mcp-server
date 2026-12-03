@@ -4,7 +4,7 @@ description: Use canparl_* tools to trace a Canadian federal bill through its ve
 license: Apache-2.0
 metadata:
   author: "cyanheads"
-  version: "1.2"
+  version: "1.3"
 ---
 
 ## Scope
@@ -17,6 +17,10 @@ Keep a bill's returned session and billCode together throughout the investigatio
 
 For a member profile, pass the returned canparl_search_members detailLookup to canparl_get_member. For a historical division participant, the ballot row's personId can filter canparl_get_vote directly and, for members of the 36th Parliament onward, also opens their profile in canparl_get_member. A personId is never an OpenParliament slug: canparl_search_bills sponsor, canparl_search_speeches politician, and canparl_get_member slug read a personId only for a current MP. Any other digit-only value is an OpenParliament ID, so an answer for a former MP's personId can silently be another politician's. When the notice says the value is also a former MP's personId, call canparl_get_member with that personId and pass its member.slug where one is returned; a null slug means OpenParliament holds no verified profile for that member.
 
+Use a bill sponsor's personId with canparl_get_member when sponsor.chamber is House. A Senate sponsor's official personId belongs to the Senate, outside the member, division, and speech tools.
+
+For a name-only miss on the current roster, check the notice for nearby names and their personIds, then verify the intended person.
+
 ## Gates
 
 - Before researching an older bill, resolve its session with canparl_list_reference and inspect the relevant source coverage. A missing field in basic bill coverage is not evidence that the event never occurred.
@@ -24,6 +28,7 @@ For a member profile, pass the returned canparl_search_members detailLookup to c
 - Before quoting a bill's wording, check the version read: the publication's type, stage, and stageDate. A provision in the first-reading text may not survive to the version that passed or received Royal Assent.
 - Before stating that a bill became law, inspect its dossier's status, royal-assent information, and statute citation. An agreed House division alone does not establish enactment.
 - Before interpreting missing member activity, inspect the section's status. Unavailable or unrequested activity cannot support an empty-history conclusion.
+- Use speakerRulings and bibliographicNotices to find indexed debates and publications. The collections describe what LEGISinfo indexed. An empty collection cannot establish that no ruling occurred or no work was published.
 - Before attributing a historical speech to a caucus or riding, use the returned speech-date affiliation. Leave unavailable affiliation unknown rather than filling it from the current roster.
 
 ## Workflows
@@ -46,6 +51,8 @@ canparl_get_bill_text reads one version as plain text. Take publicationId from c
 
 Sections are never split, and one section can be very large: a single section of 45-1 C-15 is 129,702 characters, so limit 1 alone returns about 271 KB. Use a heading's characters to size a page before reading a large part, and request a small limit for it. Explanatory notes sit in explanatoryNotes, apart from the enacted text; never quote them as law. Many versions before 42-1 are published only as a PDF and have no text here: the call fails as bill_text_unavailable, so read the version on its publications url and do not conclude that the bill lacked a provision.
 
+On bill_text_timeout, retry shortly with the same publication and language. The viewer may take longer to prepare an uncached version.
+
 ### Find an MP by postal code
 
 Pass the complete postal code to canparl_search_members postalCode. It returns the sitting MPs whose ridings contain the code, more than one when the code spans ridings, and an empty page with a notice for an unassigned code or a vacant riding. It reads the current roster only and cannot name who represented a code in an earlier Parliament; for that, search that Parliament's roster with parliament and the riding name. Pass the row's detailLookup to canparl_get_member.
@@ -56,8 +63,12 @@ Resolve the member and bill first. In canparl_search_speeches, distinguish speec
 
 Inspect headings and the complete returned speech before attributing a position. For questions about procedural conduct, include procedural remarks rather than relying on the substantive-only default. A completed indexed search establishes only what matched that scope, not that no parliamentary speech occurred.
 
+Follow nextOffset with identical filters until exhausted. Offsets count candidates in descending Ottawa timestamp and ascending speech URL order, including candidates excluded by the local filters.
+
 Speeches come back in English by default. Set language to fr to read and search French Hansard (speaker, headings, content, and the contains scan); party and riding stay English. Older records carry no French: none in sampled 1994–2005 speeches, and no French headings or attribution in samples through late 2011 (they appear by mid-2012). A French scan that finds nothing therefore says nothing about those records. Read the notice reporting scanned candidates with no French text, or repeat the search in English.
 
 ### Investigate a former MP
 
 When the Parliament is known (36th onward), use canparl_search_members with parliament: it searches that Parliament's official roster for everyone who sat in it, with official personIds, ridings, caucus, and membership dates. A roster row carries one caucus per member, the last held in that Parliament, so it does not show a mid-term switch or the caucuses at a given division; read those from canparl_get_vote byParty. Otherwise use historical mode (includeFormer) for name discovery. Then inspect the returned member profile and dated memberships. A former member's personId opens a canparl_get_member profile carrying their latest Parliament's caucus and riding. Historical name results are sparse: unknown caucus or riding values do not exclude a candidate. Continue into the profile's available activity or a specific historical division; do not reconstruct past affiliation from today's roster.
+
+For bill sponsorship history, page sponsoredBills newest first by introduced date, with undated bills last. Use its exact index total when the section is available.
