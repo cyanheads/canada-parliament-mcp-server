@@ -1,6 +1,6 @@
 # canada-parliament-mcp-server - Directory Structure
 
-Generated on: 2026-11-24 00:46:31
+Generated on: 2026-12-03 23:02:40
 
 ```text
 canada-parliament-mcp-server/
@@ -27,6 +27,7 @@ canada-parliament-mcp-server/
 │   ├── 0.1.x/
 │   ├── 0.2.x/
 │   ├── 0.3.x/
+│   ├── 0.4.x/
 │   └── template.md
 ├── docs/
 │   └── design.md
@@ -175,6 +176,7 @@ canada-parliament-mcp-server/
 │   │   │   ├── index.ts
 │   │   │   ├── openparliament-service.ts
 │   │   │   ├── parsing.ts
+│   │   │   ├── speech-order.ts
 │   │   │   └── types.ts
 │   │   └── ourcommons/
 │   │       ├── index.ts

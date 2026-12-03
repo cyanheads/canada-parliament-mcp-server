@@ -2,6 +2,10 @@
 
 All notable changes to this project. Each entry links to its full per-version file in [changelog/](changelog/).
 
+## [0.4.0](changelog/0.4.x/0.4.0.md) — 2026-12-03 · ⚠️ Breaking
+
+Read more of the official bill dossier and page sponsored bills and Hansard speeches in a stable order.
+
 ## [0.3.0](changelog/0.3.x/0.3.0.md) — 2026-11-23 · ⚠️ Breaking
 
 Read a bill version's text with the new canparl_get_bill_text, find sitting MPs by postal code, follow a bill to its earlier versions, and page and tally an MP's official ballots; pages return the full limit instead of stopping at 24,000 bytes. canparl_get_member recentVotes.total changes from always null to an integer.
