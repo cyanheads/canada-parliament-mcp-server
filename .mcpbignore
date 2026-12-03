@@ -4,6 +4,8 @@
 /.agents/
 /framework-skills/
 /coverage/
+/.vitest/
+/node_modules/.vitest-cache/
 /tests/
 /scripts/
 /src/
