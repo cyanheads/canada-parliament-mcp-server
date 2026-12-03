@@ -292,6 +292,7 @@ describe('official bill records', () => {
     expect(result.stages.senate?.[0]?.chamber).toBe('Senate');
     expect(result.stages.royalAssent?.[0]).toMatchObject({ chamber: null, state: { id: null } });
     expect(result.sponsor).toEqual({
+      chamber: 'House',
       name: 'Alex Example',
       personId: '905',
       riding: 'Example North',
@@ -685,6 +686,36 @@ describe('dossier summary, notes, web references, and reading milestones', () =>
         senateThirdReading: null,
       },
     });
+  });
+
+  it('keeps real sparse collections and classifies sponsors from affiliation evidence', () => {
+    expect(real('35-2-c-2')).toMatchObject({
+      sponsor: { chamber: null },
+      speakerRulings: null,
+      bibliographicNotices: [],
+    });
+    expect(real('43-2-c-218')).toMatchObject({
+      sponsor: { chamber: 'House' },
+      speakerRulings: [
+        {
+          chamber: 'House',
+          dateTime: '2021-02-18T15:15:09',
+          sittingNumber: '61',
+          hansardNumber: 11138272,
+          url: { en: null, fr: null },
+        },
+      ],
+    });
+    expect(real('37-1-c-15a').bibliographicNotices?.[0]?.publicationDate).toBe('Summer 2001');
+    expect(dossier({ ...identity, SponsorAffiliationRoleId: 3 }).sponsor.chamber).toBe('Senate');
+    expect(dossier({ ...identity, SponsorAffiliationRoleId: 2 }).sponsor.chamber).toBe('House');
+    expect(
+      dossier({
+        ...identity,
+        SponsorAffiliationRoleId: 4,
+        SponsorAffiliationTitleEn: 'Minister of Example',
+      }).sponsor.chamber,
+    ).toBeNull();
   });
 
   it.each([

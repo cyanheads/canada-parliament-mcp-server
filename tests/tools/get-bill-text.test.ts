@@ -5,7 +5,7 @@
  */
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { runToolContract } from '@cyanheads/mcp-ts-core/testing';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getBillTextTool } from '@/mcp-server/tools/definitions/get-bill-text.tool.js';
 import { parseBillText } from '@/services/legisinfo/bill-text.js';
 import {
@@ -99,7 +99,12 @@ describe('canparl_get_bill_text production contract', () => {
     return domain;
   }
   /** Serve one bill's dossier listing `publications` (null: no publication records). */
-  function routeBill(code: string, publications: unknown[] | null, session = '45-1') {
+  function routeBill(
+    code: string,
+    publications: unknown[] | null,
+    session = '45-1',
+    extra: Record<string, unknown> = {},
+  ) {
     const [parliament, number] = session.split('-').map(Number);
     http.route({
       match: detail(code, session),
@@ -108,6 +113,7 @@ describe('canparl_get_bill_text production contract', () => {
           ParliamentNumber: parliament,
           SessionNumber: number,
           Publications: publications,
+          ...extra,
         }),
       ]),
     });
@@ -124,8 +130,8 @@ describe('canparl_get_bill_text production contract', () => {
   }
   const routeXml = (url: string, xml: string) =>
     http.route({ match: url, respond: new Response(xml) });
-  function routeC202() {
-    routeBill('C-202', [firstReading(13000001), royalAssent(13577949)]);
+  function routeC202(extra?: Record<string, unknown>) {
+    routeBill('C-202', [firstReading(13000001), royalAssent(13577949)], '45-1', extra);
     routeViewer(
       13577949,
       capturedRedirects.c202RoyalAssent,
@@ -137,6 +143,34 @@ describe('canparl_get_bill_text production contract', () => {
     firstReading(13542656),
     publication(13810695, 'As passed by the Senate', 'Tel qu’adopté par le Sénat', 80703),
   ];
+
+  it('returns a retry hint on both surfaces when the bill text is still loading at the upstream deadline', async () => {
+    routeBill('S-2', [firstReading(13542656)]);
+    http.route({
+      match: viewer(13542656),
+      respond: (request) =>
+        new Promise<Response>((_, reject) => {
+          request.signal.addEventListener('abort', () => reject(request.signal.reason), {
+            once: true,
+          });
+        }),
+    });
+    const reading = runToolContract(getBillTextTool, { session: '45-1', billCode: 'S-2' });
+    await vi.advanceTimersByTimeAsync(45_001);
+    const result = await reading;
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      error: {
+        code: JsonRpcErrorCode.Timeout,
+        data: {
+          reason: 'bill_text_timeout',
+          retryable: true,
+          recovery: { hint: expect.stringContaining('Retry shortly') },
+        },
+      },
+    });
+    expect(bodyText(result)).toContain('Retry shortly');
+  });
   function routeS2(language: 'en' | 'fr' = 'en') {
     routeBill('S-2', S2_PUBLICATIONS);
     if (language === 'en')
@@ -167,8 +201,12 @@ describe('canparl_get_bill_text production contract', () => {
     routeXml(`${ORIGIN}${C15_EXPORT}`, billTextFixture('C-15_1_E.xml'));
   }
 
-  it('returns 45-1 C-202 whole at its default Royal Assent publication 13577949', async () => {
-    routeC202();
+  it('reads the default Royal Assent publication even when unrelated dossier sections change shape', async () => {
+    routeC202({
+      BibliographicNotices: [{ Title: 'Fixture', LanguageId: '3' }],
+      HouseRulingAndStatements: [{ HansardNumber: '12671602' }],
+      SponsorAffiliationRoleId: '4',
+    });
     const reply = await call({ session: '45-1', billCode: 'C-202' });
     const text = check(reply);
     expect(Object.keys(text)).toEqual([

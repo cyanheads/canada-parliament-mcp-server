@@ -22,5 +22,6 @@ export type {
   SourcePage,
   Speech,
   SpeechInput,
+  SponsoredBill,
   Vote,
 } from './types.js';

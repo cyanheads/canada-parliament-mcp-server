@@ -50,6 +50,8 @@ export interface Bill {
   title: BilingualText;
   url: string;
 }
+/** Sponsor-activity rows add the published introduction date for chronological paging. */
+export type SponsoredBill = Bill & { introduced: string | null };
 /** OpenParliament ballot vocabulary stays distinct from official Yea/Nay. */
 export type BallotValue = 'Yes' | 'No' | 'Paired' | "Didn't vote";
 /** One member's ballot; the vote endpoint supplies its subject and date. */

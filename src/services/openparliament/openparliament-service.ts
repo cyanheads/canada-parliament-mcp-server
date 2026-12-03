@@ -25,11 +25,13 @@ import {
   parsePage,
   parsePolitician,
   parsePoliticianProfile,
-  parseSpeech,
+  parseSpeechCandidate,
+  parseSponsoredBill,
   parseVote,
   politicianPath,
   record,
 } from './parsing.js';
+import { orderSpeechWindow } from './speech-order.js';
 import type {
   Ballot,
   Bill,
@@ -41,8 +43,8 @@ import type {
   PoliticianInput,
   PoliticianProfile,
   SourcePage,
-  Speech,
   SpeechInput,
+  SponsoredBill,
   Vote,
 } from './types.js';
 
@@ -106,6 +108,7 @@ export class OpenParliamentService {
     ttl: number,
     parse: (value: unknown) => T,
     request: RequestContext,
+    maxRetryMs = 20_000,
   ): Promise<SourceResult<T>> {
     request.throwIfAborted();
     const key = url.href;
@@ -118,7 +121,7 @@ export class OpenParliamentService {
         ],
       };
     this.cache.delete(key);
-    const deadlineMs = Math.min(20_000, request.remainingMs());
+    const deadlineMs = Math.min(maxRetryMs, request.remainingMs());
     const deadlineAt = Date.now() + deadlineMs;
     try {
       return await withRetry(
@@ -181,14 +184,16 @@ export class OpenParliamentService {
 
   private async page<T>(
     url: URL,
-    parse: (value: unknown) => T,
+    parse: (value: unknown, index: number) => T,
     request: RequestContext,
+    maxRetryMs?: number,
   ): Promise<SourcePage<T>> {
     const result = await this.request(
       url,
       PAGE_TTL,
       (value) => parsePage(value, url, parse),
       request,
+      maxRetryMs,
     );
     return { ...result.data, provenance: result.provenance };
   }
@@ -225,14 +230,24 @@ export class OpenParliamentService {
       request,
     );
   }
-  /** Read one sponsor page; complete-set scans are composed by the bill tool. */
-  listBills(input: BillInput, request: RequestContext): Promise<SourcePage<Bill>> {
+  private sponsorPageUrl(input: BillInput) {
     const params: Record<string, string> = {
       ...pageParams(input),
       sponsor_politician: actorPath(input.sponsor),
     };
     if (input.session?.trim()) params.session = sessionToken(input.session);
-    return this.page(requestUrl('/bills/', params), parseBill, request);
+    return requestUrl('/bills/', params);
+  }
+  /** Read sponsor bill identity and display fields for an official-session intersection. */
+  listBills(input: BillInput, request: RequestContext): Promise<SourcePage<Bill>> {
+    return this.page(this.sponsorPageUrl(input), parseBill, request);
+  }
+  /** Read sponsor activity rows with their published introduction dates. */
+  listSponsoredBills(
+    input: BillInput,
+    request: RequestContext,
+  ): Promise<SourcePage<SponsoredBill>> {
+    return this.page(this.sponsorPageUrl(input), parseSponsoredBill, request);
   }
   /** Fetch full source status wording and verify the requested bill identity. */
   getBill(session: string, billCode: string, request: RequestContext): Promise<SourceResult<Bill>> {
@@ -283,8 +298,8 @@ export class OpenParliamentService {
       request,
     );
   }
-  /** Fetch one raw candidate page; bounds and membership hydration belong to tools. */
-  listSpeeches(input: SpeechInput, request: RequestContext): Promise<SourcePage<Speech>> {
+  /** Fetch a stable candidate window; text matching and hydration belong to the tool. */
+  listSpeeches(input: SpeechInput, request: RequestContext) {
     validateDateRange(input.dateFrom, input.dateTo);
     const params = pageParams(input);
     if (input.politician?.trim()) params.politician = actorPath(input.politician);
@@ -300,7 +315,34 @@ export class OpenParliamentService {
       params.time__lt = next;
     }
     if (input.substantiveOnly) params.procedural = 'false';
-    return this.page(requestUrl('/speeches/', params), parseSpeech, request);
+    const provenance: SourceResult<unknown>['provenance'] = [];
+    return orderSpeechWindow(input, async ({ offset, limit, time, document, rankOnly }) => {
+      const page = await this.page(
+        requestUrl('/speeches/', {
+          ...params,
+          offset: String(offset),
+          limit: String(limit),
+          ...(time ? { time } : {}),
+          ...(document ? { document } : {}),
+        }),
+        (value, index) => {
+          const candidate = parseSpeechCandidate(value, rankOnly?.(index) ?? false);
+          if (
+            time &&
+            candidate.speech &&
+            ((params.politician &&
+              params.politician !== `/politicians/${candidate.speech.politician}/`) ||
+              (input.substantiveOnly && candidate.speech.procedural !== false))
+          )
+            return malformed('speech.tie_scope');
+          return candidate;
+        },
+        request,
+        request.remainingMs(),
+      );
+      provenance.push(...page.provenance);
+      return page;
+    }).then((window) => ({ ...window, provenance }));
   }
   /** Resolve only the historical membership endpoint, never a returned generic URL. */
   getMembership(path: string, request: RequestContext): Promise<SourceResult<Membership>> {

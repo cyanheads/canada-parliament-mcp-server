@@ -104,6 +104,25 @@ export interface InterChamberMessage {
   /** That chamber's sitting number as published. */
   sittingNumber: string | null;
 }
+/** Speaker's ruling or statement indexed by LEGISinfo. */
+export interface SpeakerRuling {
+  chamber: Chamber;
+  dateTime: string | null;
+  hansardNumber: number | null;
+  name: BilingualText;
+  sittingNumber: string | null;
+  url: BilingualText;
+}
+/** Bibliographic entry as indexed, including the source's publication date wording. */
+export interface BibliographicNotice {
+  author: string | null;
+  classification: string | null;
+  languageId: number | null;
+  publication: string | null;
+  publicationDate: string | null;
+  title: string | null;
+  volumePage: string | null;
+}
 /**
  * The bill a reinstated bill came from or became. `session` is the same Parliament's previous or
  * next session when the official session index lists it; `billCode` is null when the dossier
@@ -120,6 +139,7 @@ export interface Reinstatement {
 }
 /** Complete normalized official dossier. */
 export interface BillDossier {
+  bibliographicNotices: BibliographicNotice[] | null;
   bill: BillSummary;
   divisions: BillDivision[] | null;
   interChamberMessages: InterChamberMessage[] | null;
@@ -131,7 +151,9 @@ export interface BillDossier {
   senateVoteDetails: JsonRecord[] | null;
   /** Earlier or related versions, newest session first, then by bill code. */
   similarBills: BillSummary[] | null;
+  speakerRulings: SpeakerRuling[] | null;
   sponsor: {
+    chamber: Chamber | null;
     name: string | null;
     personId: string | null;
     riding: string | null;

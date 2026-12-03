@@ -117,7 +117,7 @@ const enrichment = {
       language: LanguageSchema.describe(
         'Selected Hansard language of the returned text and of the contains scan.',
       ),
-      offset: z.number().int().nonnegative().describe('Requested raw candidate offset.'),
+      offset: z.number().int().nonnegative().describe('Requested candidate offset.'),
     })
     .strict()
     .describe(
@@ -189,14 +189,14 @@ export const searchSpeechesTool = tool('canparl_search_speeches', {
         'Maximum returned matches, 1–10 per call; larger values up to 10000 clamp to 10 with a notice. Candidate pages contain 20 rows.',
       ),
     offset: OffsetSchema.describe(
-      'Raw candidate offset; keep every filter identical when continuing.',
+      'Candidate offset in timestamp and URL order; keep every filter identical when continuing.',
     ),
   }),
   output: z.object({
     speeches: z
       .array(SpeechSchema)
       .describe(
-        'Matching House speeches in source order with complete prose in the selected language.',
+        'Matching House speeches newest first, with ties ordered by URL and complete prose in the selected language.',
       ),
     scanned: z
       .number()
@@ -211,7 +211,9 @@ export const searchSpeechesTool = tool('canparl_search_speeches', {
       .int()
       .nonnegative()
       .nullable()
-      .describe('First unvisited raw candidate offset, or null when exhausted.'),
+      .describe(
+        'First unvisited candidate offset in timestamp and URL order, or null when exhausted.',
+      ),
     provenance: z
       .array(SourceSchema)
       .describe(
@@ -414,7 +416,7 @@ export const searchSpeechesTool = tool('canparl_search_speeches', {
       let textless = 0;
       let exhausted = false;
       let nextOffset: number | null = input.offset;
-      scan: for (let pageNumber = 0; pageNumber < 5 && nextOffset !== null; pageNumber++) {
+      for (let pageNumber = 0; pageNumber < 5 && nextOffset !== null; pageNumber++) {
         request.throwIfAborted();
         const pageOffset: number = nextOffset;
         const page = await service.listSpeeches(
@@ -430,8 +432,8 @@ export const searchSpeechesTool = tool('canparl_search_speeches', {
           },
           request,
         );
-        provenance.push(...page.provenance);
-        for (const [index, speech] of page.objects.entries()) {
+        const scannedBeforePage = scanned;
+        for await (const speech of page.objects) {
           request.throwIfOuterAborted();
           const date = speech.time.slice(0, 10);
           if (
@@ -441,34 +443,29 @@ export const searchSpeechesTool = tool('canparl_search_speeches', {
             (input.substantiveOnly && speech.procedural !== false)
           )
             throw ctx.fail('upstream_filter_not_honored');
+          scanned++;
           if (
             !speech.debateUrl ||
             !new URL(speech.debateUrl).pathname.startsWith('/debates/') ||
             new URL(speech.url).pathname.startsWith('/committees/')
           ) {
             excluded++;
-            scanned++;
             continue;
           }
           // Selection precedes the text test, so contains reads the returned language.
           const selected = select(speech);
           if (input.contains && !includesText(selected.content, input.contains)) {
             if (selected.content === null) textless++;
-            scanned++;
             continue;
           }
           accepted.push(selected);
-          scanned++;
-          if (accepted.length === limit.value) {
-            // A full page ends the scan; continuation resumes at the first unvisited candidate.
-            const last = index === page.objects.length - 1;
-            exhausted = last && page.nextOffset === null;
-            nextOffset = last ? page.nextOffset : pageOffset + index + 1;
-            break scan;
-          }
+          if (accepted.length === limit.value) break;
         }
-        exhausted = page.nextOffset === null;
-        nextOffset = page.nextOffset;
+        provenance.push(...page.provenance);
+        const visited = scanned - scannedBeforePage;
+        nextOffset = visited < page.length ? pageOffset + visited : page.nextOffset;
+        exhausted = nextOffset === null;
+        if (accepted.length === limit.value) break;
       }
       // Memberships hydrate after the scan, and only for returned speeches, so a slow optional
       // lookup never spends the upstream time budget required candidate pages need.

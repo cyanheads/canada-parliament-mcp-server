@@ -13,6 +13,7 @@ import {
   parsePolitician,
   parsePoliticianProfile,
   parseSpeech,
+  parseSponsoredBill,
   parseVote,
 } from '@/services/openparliament/parsing.js';
 import { lawrenceCannon } from '../../fixtures/member-tools/harness.js';
@@ -157,25 +158,36 @@ describe('OpenParliament source records', () => {
     );
   });
   it('preserves bill/vote nulls and bilingual titles without inventing translations', () => {
-    expect(parseBill(bill)).toMatchObject({
+    expect(parseSponsoredBill(bill)).toMatchObject({
+      introduced: null,
       legisinfoId: null,
       title: { en: null, fr: null },
       status: null,
     });
     expect(
-      parseBill({
+      parseSponsoredBill({
         ...bill,
+        introduced: '2026-10-20',
         legisinfo_id: 901,
         name: { fr: 'Titre' },
         status: { en: 'At second reading' },
       }),
     ).toMatchObject({
+      introduced: '2026-10-20',
       legisinfoId: '901',
       title: { en: null, fr: 'Titre' },
       status: 'At second reading',
     });
     expect(parseVote(vote)).toMatchObject({ date: null, subject: null, result: null });
   });
+  it.each(['2026-02-29', '2026-10-20T00:00:00Z', 20261020])(
+    'rejects a malformed bill introduction date %j',
+    (introduced) => {
+      expect(() => parseSponsoredBill({ ...bill, introduced })).toThrow(
+        expect.objectContaining({ data: { field: 'introduced', retryable: false } }),
+      );
+    },
+  );
   it('reads the vote detail tallies, keeping a real zero and an absent or null total as null', () => {
     // The tallies of `/votes/45-1/196/` as published (captured 2026-11-23).
     expect(

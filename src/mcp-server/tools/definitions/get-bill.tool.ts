@@ -45,6 +45,8 @@ const sectionNames = [
   'webReferences',
   'reinstatement',
   'similarBills',
+  'speakerRulings',
+  'bibliographicNotices',
 ] as const;
 /** Exactly one listed selector. */
 const SECTION_FORMAT: InputFormat = {
@@ -271,9 +273,10 @@ export const getBillTool = tool('canparl_get_bill', {
         bill: BillSummarySchema.describe('Official bill summary.'),
         sponsor: z
           .object({
+            chamber: chamber().describe('Chamber identified by the sponsor affiliation, or null.'),
             name: text().describe('Official sponsor name, or null.'),
             personId: text().describe(
-              'Official person ID, distinct from an OpenParliament slug; or null.',
+              'Official person ID, or null. With chamber House, use it as personId in canparl_get_member. The member, division, and speech tools cover the House only.',
             ),
             riding: text().describe('Sponsor riding, or null.'),
             title: BilingualTextSchema.describe(
@@ -282,6 +285,45 @@ export const getBillTool = tool('canparl_get_bill', {
           })
           .strict()
           .describe('Official sponsor fields.'),
+        speakerRulings: z
+          .array(
+            z
+              .object({
+                name: BilingualTextSchema.describe('Official event names.'),
+                chamber: z.enum(['House', 'Senate']).describe('Chamber of the source collection.'),
+                sittingNumber: text().describe('Sitting number as published, or null.'),
+                hansardNumber: integer().describe('Hansard number as published, or null.'),
+                dateTime: text().describe(
+                  'Ruling or statement date-time in Ottawa time as published, without an offset; or null.',
+                ),
+                url: BilingualTextSchema.describe(
+                  'Published URLs in each language, never fetched.',
+                ),
+              })
+              .strict()
+              .describe("Official Speaker's ruling or statement."),
+          )
+          .nullable()
+          .describe(
+            "Speaker's rulings and statements indexed by LEGISinfo, House then Senate, or null if unavailable.",
+          ),
+        bibliographicNotices: z
+          .array(
+            z
+              .object({
+                title: text().describe('Title as published, or null.'),
+                author: text().describe('Author as published, or null.'),
+                publication: text().describe('Publication name, or null.'),
+                volumePage: text().describe('Volume and page details as published, or null.'),
+                publicationDate: text().describe('Publication date wording as published, or null.'),
+                classification: text().describe('Library classification as published, or null.'),
+                languageId: integer().describe('LEGISinfo language ID, or null.'),
+              })
+              .strict()
+              .describe('Bibliographic entry indexed in the dossier.'),
+          )
+          .nullable()
+          .describe('Bibliographic notices in source order, or null if unavailable.'),
         stages: z
           .object({
             house: z

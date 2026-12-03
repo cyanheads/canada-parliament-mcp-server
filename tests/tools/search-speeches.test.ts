@@ -88,6 +88,16 @@ describe('canparl_search_speeches production contract', () => {
     });
   const provenancePaths = (data: Record<string, unknown>) =>
     (data.provenance as { url: string }[]).map((source) => new URL(source.url).pathname);
+  it('reads only the timestamp from rows just outside the candidate window', async () => {
+    const rows = Array.from({ length: 25 }, (_, index) => speech(index + 1));
+    rows[20] = speech(21, { url: undefined });
+    pages(http, rows, { time__gte: '2026-10-19' });
+    for (const offset of [0, 21]) {
+      const data = await success({ offset, limit: 1 });
+      expect(ids(data)).toEqual([String(offset + 1)]);
+      expect(data).toMatchObject({ scanned: 1, nextOffset: offset + 1, exhausted: false });
+    }
+  });
   it('intersects normalized speaker, both identical bills, dates, and literal English text', async () => {
     profile(http);
     bill(http);
@@ -119,7 +129,7 @@ describe('canparl_search_speeches production contract', () => {
           party: 'Historical [party]',
           riding: 'Old riding\n第二行',
           content: 'École [x].* & 中文\nnext line\n\n# heading\r\n``` fence',
-          time: '2026-10-19 23:59:59',
+          time: '2026-10-19 23:59:58',
         },
       ],
       appliedFilters: { politician: 'river-example', contains: 'e\u0301cole [x].*' },
@@ -197,6 +207,211 @@ describe('canparl_search_speeches production contract', () => {
       exhausted: true,
       speeches: [{ id: '5' }, { id: '6' }, { id: '7' }],
     });
+  });
+  it('reads a direct offset in descending timestamp order when there are no ties', async () => {
+    pages(
+      http,
+      [
+        speech(3, { time: '2026-10-19 16:00:00' }),
+        speech(1, { time: '2026-10-19 15:00:00' }),
+        speech(2, { time: '2026-10-19 14:00:00' }),
+      ],
+      { time__gte: '2026-10-19' },
+    );
+    const data = await success({ offset: 1, limit: 1 });
+    expect(ids(data)).toEqual(['1']);
+    expect(data).toMatchObject({ scanned: 1, nextOffset: 2, exhausted: false });
+  });
+  it('returns canonical URL order across a tied continuation and a direct offset', async () => {
+    const tie = { time: '2026-10-19 15:00:00' };
+    pages(http, [speech(3, tie), speech(1, tie), speech(2, tie)], { time__gte: '2026-10-19' });
+    const first = await success({ limit: 1 });
+    const second = await success({ offset: first.nextOffset, limit: 1 });
+    const last = await success({ offset: 2 });
+    expect([ids(first), ids(second), ids(last)]).toEqual([['1'], ['2'], ['3']]);
+    expect(last).toMatchObject({ scanned: 1, nextOffset: null, exhausted: true });
+  });
+  it('recovers both edges of a long tie and resumes at the first unvisited candidate', async () => {
+    const tie = { time: '2026-10-19 15:00:00' };
+    const group = Array.from({ length: 26 }, (_, index) => speech(35 - index, tie));
+    pages(http, [speech(1), ...group, speech(36, { time: '2026-10-19 14:00:00' })], {
+      time__gte: '2026-10-19',
+    });
+
+    // The cold direct offset has this same timestamp at both edges of its source window.
+    const direct = await success({ offset: 4, limit: 10 });
+    expect(ids(direct)).toEqual(['13', '14', '15', '16', '17', '18', '19', '20', '21', '22']);
+    expect(direct).toMatchObject({ scanned: 10, nextOffset: 14, exhausted: false });
+    expect(pageCalls()).toBe(4);
+
+    const returned: string[] = [];
+    let offset: unknown = 0;
+    for (const limit of [8, 10, 10]) {
+      const page = await success({ offset, limit, language: 'fr', contains: 'French only' });
+      returned.push(...ids(page));
+      offset = page.nextOffset;
+    }
+    expect(returned).toEqual([
+      '1',
+      '10',
+      '11',
+      '12',
+      '13',
+      '14',
+      '15',
+      '16',
+      '17',
+      '18',
+      '19',
+      '20',
+      '21',
+      '22',
+      '23',
+      '24',
+      '25',
+      '26',
+      '27',
+      '28',
+      '29',
+      '30',
+      '31',
+      '32',
+      '33',
+      '34',
+      '35',
+      '36',
+    ]);
+    expect(offset).toBeNull();
+    expect(membershipCalls()).toEqual([]);
+  });
+  it('reports an invalid exact-time response as a source failure on both surfaces', async () => {
+    const tie = { time: '2026-10-19 15:00:00' };
+    http.route({
+      match: (request) => new URL(request.url).searchParams.has('time'),
+      respond: (request) =>
+        Response.json({
+          objects: [speech(1)],
+          pagination: {
+            offset: 0,
+            limit: Number(new URL(request.url).searchParams.get('limit')),
+            next_url: null,
+          },
+        }),
+    });
+    pages(
+      http,
+      Array.from({ length: 26 }, (_, i) => speech(i, tie)),
+      { time__gte: '2026-10-19' },
+    );
+    const result = await call({ dateFrom: '2026-10-19' });
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      error: {
+        code: JsonRpcErrorCode.SerializationError,
+        data: { field: 'speech.tie_scope', retryable: false },
+      },
+    });
+    expect(result.content[0]).toMatchObject({
+      type: 'text',
+      text: expect.stringContaining('OpenParliament returned a malformed response.'),
+    });
+  });
+  it('rejects a wrong-scope tie row even when its rank is beyond the requested page', async () => {
+    const tie = { time: '2026-10-19 15:00:00' };
+    const rows = [
+      ...Array.from({ length: 21 }, (_, index) => speech(index + 1, tie)),
+      speech(22, { ...tie, url: '/debates/2026/10/19/000-known/' }),
+    ];
+    http.route({
+      match: (request) => new URL(request.url).searchParams.has('time'),
+      respond: () =>
+        Response.json({
+          objects: [...rows.slice(0, 21), speech(22, { ...tie, procedural: true })],
+          pagination: { offset: 0, limit: 500, next_url: null },
+        }),
+    });
+    pages(http, rows, { time__gte: '2026-10-19' });
+    const result = await call({ dateFrom: '2026-10-19', limit: 1 });
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      error: {
+        code: JsonRpcErrorCode.SerializationError,
+        data: { field: 'speech.tie_scope', retryable: false },
+      },
+    });
+    expect(result.content[0]).toMatchObject({
+      type: 'text',
+      text: expect.stringContaining('OpenParliament returned a malformed response.'),
+    });
+  });
+  it('completes a tie beyond the source page cap using document order when exact pages repeat a URL', async () => {
+    const rows = Array.from({ length: 501 }, (_, index) =>
+      speech(index + 1, {
+        time: '2026-10-19 15:00:00',
+        url: `/debates/2026/10/19/tie-${String(index + 1).padStart(3, '0')}/`,
+      }),
+    );
+    http.route({
+      match: (request) => new URL(request.url).searchParams.has('time'),
+      respond: (request) => {
+        const url = new URL(request.url);
+        const offset = Number(url.searchParams.get('offset'));
+        const limit = Number(url.searchParams.get('limit'));
+        expect(limit).toBe(500);
+        expect(url.searchParams.get('time__gte')).toBe('2026-10-19');
+        const document = url.searchParams.get('document');
+        expect(document === null || document === '/debates/2026/10/19/').toBe(true);
+        const objects =
+          offset === 500 && document === null
+            ? rows.slice(0, 1)
+            : rows.slice(offset, offset + limit);
+        const next = offset === 0 ? url : null;
+        next?.searchParams.set('offset', '500');
+        return Response.json({
+          objects,
+          pagination: { offset, limit, next_url: next?.href ?? null },
+        });
+      },
+    });
+    pages(http, rows, { time__gte: '2026-10-19' });
+    const data = await success({ limit: 1 });
+    expect(ids(data)).toEqual(['1']);
+    expect(data).toMatchObject({ scanned: 1, nextOffset: 1, exhausted: false });
+    expect(pageCalls()).toBe(5);
+  });
+  it('lets queued tie recovery use the remaining call budget under shared pacing', async () => {
+    http.route({
+      match: (request) => new URL(request.url).pathname === '/speeches/',
+      respond: (request) => {
+        const url = new URL(request.url);
+        const limit = Number(url.searchParams.get('limit'));
+        const date = url.searchParams.get('time__gte');
+        const time = `${date} 15:00:00`;
+        const rows = Array.from({ length: 25 }, (_, index) => speech(index + 1, { time }));
+        const next = new URL(url);
+        next.searchParams.set('offset', String(limit));
+        return Response.json({
+          objects: rows.slice(0, limit),
+          pagination: { offset: 0, limit, next_url: limit < rows.length ? next.href : null },
+        });
+      },
+    });
+    // Twelve distinct windows each require one tie read. Stagger arrival so all 24 paced
+    // starts fit their own upstream budget, but the old 20s operation clocks drop two.
+    const arrivals = [1798, 3317, 4456, 2047, 3850, 1817, 860, 835, 774, 3501, 3560, 655];
+    const pending = arrivals.map((arrival, index) => {
+      const dateFrom = `2026-10-${String(index + 1).padStart(2, '0')}`;
+      return new Promise<Awaited<ReturnType<typeof call>>>((resolve) => {
+        setTimeout(
+          () => resolve(runToolContract(searchSpeechesTool, { dateFrom, limit: 1 })),
+          arrival,
+        );
+      });
+    });
+    await vi.advanceTimersByTimeAsync(50_000);
+    for (const reply of await Promise.all(pending))
+      expect(ids(parity(reply, searchSpeechesTool))).toEqual(['1']);
+    expect(pageCalls()).toBe(24);
   });
   it.each([true, false])(
     'scans at most 100 unmatched candidates, terminal=%s',

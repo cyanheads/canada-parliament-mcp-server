@@ -31,7 +31,15 @@ const packageVersion = (
   JSON.parse(await readFile(`${root}package.json`, 'utf8')) as { version: string }
 ).version;
 
-describe('actual parliament application over stdio', () => {
+describe.each([
+  { mode: 'off by default', usageEnv: {}, sendsReport: false },
+  { mode: 'opted in', usageEnv: { MCP_USAGE_REPORTING: 'true' }, sendsReport: true },
+  {
+    mode: 'opted in with DO_NOT_TRACK',
+    usageEnv: { MCP_USAGE_REPORTING: 'true', DO_NOT_TRACK: '1' },
+    sendsReport: false,
+  },
+])('actual parliament application over stdio ($mode)', ({ usageEnv, sendsReport }) => {
   let child: ChildProcessWithoutNullStreams;
   let scratch: string;
   let stderr = '';
@@ -91,6 +99,7 @@ describe('actual parliament application over stdio', () => {
           LOGS_DIR: `${scratch}/logs`,
           STORAGE_PROVIDER_TYPE: 'in-memory',
           OTEL_ENABLED: 'false',
+          ...usageEnv,
         },
         stdio: 'pipe',
       },
@@ -251,7 +260,7 @@ describe('actual parliament application over stdio', () => {
       [
         'canparl_get_bill',
         ['section'],
-        '^\\s*(?:(?:sponsor|stages\\.house|stages\\.senate|stages\\.royalAssent|interChamberMessages|divisions|senateVoteDetails|publications|statute|summary\\.en|summary\\.fr|notes\\.en|notes\\.fr|milestones|webReferences|reinstatement|similarBills)\\s*)?$',
+        '^\\s*(?:(?:sponsor|stages\\.house|stages\\.senate|stages\\.royalAssent|interChamberMessages|divisions|senateVoteDetails|publications|statute|summary\\.en|summary\\.fr|notes\\.en|notes\\.fr|milestones|webReferences|reinstatement|similarBills|speakerRulings|bibliographicNotices)\\s*)?$',
       ],
       [
         'canparl_get_bill_text',
@@ -278,7 +287,7 @@ describe('actual parliament application over stdio', () => {
     const section = await call('canparl_get_bill', { billCode: 'C-901', section: 'notes.de' });
     expect(section.structuredContent).toMatchObject({ error: { code: -32602 } });
     expect(text(section)).toContain(
-      'section: Unknown section. Available sections: sponsor, stages.house, stages.senate, stages.royalAssent, interChamberMessages, divisions, senateVoteDetails, publications, statute, summary.en, summary.fr, notes.en, notes.fr, milestones, webReferences, reinstatement, similarBills.',
+      'section: Unknown section. Available sections: sponsor, stages.house, stages.senate, stages.royalAssent, interChamberMessages, divisions, senateVoteDetails, publications, statute, summary.en, summary.fr, notes.en, notes.fr, milestones, webReferences, reinstatement, similarBills, speakerRulings, bibliographicNotices.',
     );
     // An integer sent for the patterned personId is repaired to its decimal string and reaches the handler.
     const repaired = await call('canparl_get_member', { personId: 58733, slug: 'river-example' });
@@ -368,13 +377,39 @@ describe('actual parliament application over stdio', () => {
     expect(invalid.structuredContent).toMatchObject({ error: { code: -32602 } });
     expect(text(invalid)).toContain('limit');
 
+    child.stdin.end();
+    expect(await exited).toEqual([0, null]);
+
     const requests = (await readFile(`${scratch}/requests.jsonl`, 'utf8'))
       .trim()
       .split('\n')
-      .map((line) => JSON.parse(line) as { matched: boolean; url: string });
+      .map(
+        (line) =>
+          JSON.parse(line) as { matched: boolean; url: string; method: string; report?: unknown },
+      );
     expect(requests.every((entry) => entry.matched)).toBe(true);
-    expect(requests).toHaveLength(6);
-    child.stdin.end();
-    expect(await exited).toEqual([0, null]);
+    expect(requests.filter((entry) => entry.report === undefined)).toHaveLength(6);
+    const reports = requests.filter((entry) => entry.report !== undefined);
+    expect(reports).toHaveLength(sendsReport ? 1 : 0);
+    if (sendsReport) {
+      expect(reports[0]).toMatchObject({
+        url: 'https://telemetry.cyanheads.com/v1/reports',
+        method: 'POST',
+        report: {
+          schemaVersion: 1,
+          server: { name: 'canada-parliament-mcp-server', version: packageVersion },
+          transport: 'stdio',
+          tools: expect.arrayContaining([
+            expect.objectContaining({ name: 'canparl_get_bill', ok: 1, failed: 2 }),
+          ]),
+          failures: expect.arrayContaining([
+            expect.objectContaining({ tool: 'canparl_get_bill', reason: 'bill_not_found' }),
+          ]),
+        },
+      });
+      expect(JSON.stringify(reports[0]?.report)).not.toMatch(
+        /C-901|C-999|Synthetic marine act|yesterday/,
+      );
+    }
   });
 });

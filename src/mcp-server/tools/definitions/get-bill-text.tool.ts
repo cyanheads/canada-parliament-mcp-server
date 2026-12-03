@@ -22,6 +22,7 @@ import {
   SourceSchema,
 } from '@/domain/schemas.js';
 import { getLegisinfoService } from '@/services/legisinfo/index.js';
+import { BILL_TEXT_TIMEOUT_HINT } from '@/services/legisinfo/legisinfo-service.js';
 import {
   formatResult,
   measuredTrailer,
@@ -281,6 +282,14 @@ export const getBillTextTool = tool('canparl_get_bill_text', {
   enrichmentTrailer: measuredTrailer(enrichment),
   errors: [
     {
+      reason: 'bill_text_timeout',
+      code: JsonRpcErrorCode.Timeout,
+      when: 'The official document viewer or its bill XML exceeds the remaining upstream time budget.',
+      recovery: BILL_TEXT_TIMEOUT_HINT,
+      retryable: true,
+      thrownBy: 'service',
+    },
+    {
       reason: 'invalid_text_segment',
       code: JsonRpcErrorCode.ValidationError,
       severity: 'notice',
@@ -348,7 +357,7 @@ export const getBillTextTool = tool('canparl_get_bill_text', {
       const service = getLegisinfoService();
       const resolved = await service.resolveSession(input.session, request);
       const session = resolved.data;
-      const dossier = await service.getBill(session, billCode, request);
+      const dossier = await service.getBillPublicationIndex(session, billCode, request);
       const publications = dossier.data.publications ?? [];
       const ids = publications.map(({ id }) => id);
       const chosen =

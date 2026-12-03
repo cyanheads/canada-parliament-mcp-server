@@ -195,6 +195,73 @@ describe('canparl_search_members production contract', () => {
       },
     });
   });
+  it.each([{ riding: 'Missing' }, { province: 'ON' }, { party: 'Green' }])(
+    'keeps the filter guidance on a miss when a name accompanies %j',
+    async (filter) => {
+      roster();
+      const data = parity(await call({ name: 'Zoe Zuluu', ...filter }), searchMembersTool);
+      expect(data).toMatchObject({
+        total: 0,
+        members: [],
+        notice: 'No MPs matched; broaden or remove a filter and retry canparl_search_members.',
+      });
+      expect(http.calls).toHaveLength(1);
+    },
+  );
+  it('reports up to three near names with official IDs, closest first and ties in roster order', async () => {
+    http.route({
+      match: rosterUrl,
+      respond: new Response(
+        collection('ArrayOfMemberOfParliament', 'MemberOfParliament', [
+          rawPerson(6, { PersonOfficialFirstName: 'Zoe', PersonOfficialLastName: 'Poirievre' }),
+          rawPerson(4, { PersonOfficialFirstName: 'François', PersonOfficialLastName: 'Pôlievre' }),
+          rawPerson(3, { PersonOfficialFirstName: 'François', PersonOfficialLastName: 'Pôlievre' }),
+          rawPerson(25524, {
+            PersonOfficialFirstName: 'Pierre',
+            PersonOfficialLastName: 'Poilievre',
+          }),
+          rawPerson(9, { PersonOfficialFirstName: 'Alice', PersonOfficialLastName: 'Polievry' }),
+          rawPerson(1, {
+            PersonOfficialFirstName: 'Marie',
+            PersonOfficialLastName: 'Le Poilievre',
+          }),
+        ]),
+      ),
+    });
+    const full = parity(await call({ name: 'Pierre Polievre' }), searchMembersTool);
+    expect(full).toMatchObject({
+      total: 0,
+      members: [],
+      notice: 'No current roster name matched. Close names: Pierre Poilievre (personId 25524).',
+    });
+    const near = parity(await call({ name: 'PÒLIEVREZ' }), searchMembersTool);
+    expect(near).toMatchObject({
+      total: 0,
+      members: [],
+      notice:
+        'No current roster name matched. Close names: François Pôlievre (personId 3), François Pôlievre (personId 4), Pierre Poilievre (personId 25524).',
+    });
+    const compound = parity(await call({ name: 'le—poilievre' }), searchMembersTool);
+    expect(compound).toMatchObject({
+      total: 0,
+      members: [],
+      notice: 'No current roster name matched. Close names: Marie Le Poilievre (personId 1).',
+    });
+    expect(http.calls).toHaveLength(1);
+  });
+  it.each(['Zzzz', 'z'.repeat(18_000)])(
+    'reports when no roster name is close (%#)',
+    async (name) => {
+      roster();
+      const data = parity(await call({ name }), searchMembersTool);
+      expect(data).toMatchObject({
+        total: 0,
+        members: [],
+        notice: 'No current roster name matched. No close names found.',
+      });
+      expect(http.calls).toHaveLength(1);
+    },
+  );
   it('intersects Unicode literal name/riding with province and caucus aliases', async () => {
     roster();
     const data = parity(

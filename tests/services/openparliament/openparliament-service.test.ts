@@ -109,29 +109,29 @@ describe('OpenParliamentService network contracts', () => {
     { dateTo: '2026-12-31', expected: 'time__lt=2027-01-01' },
   ])('allows either date bound independently: $expected', async ({ expected, ...dates }) => {
     http.route({
-      match: `${origin}/speeches/?limit=2&offset=0&${expected}`,
-      respond: Response.json(page([])),
+      match: `${origin}/speeches/?limit=3&offset=0&${expected}`,
+      respond: Response.json(page([], 3)),
     });
-    expect(
-      (
-        await settle(
-          service.listSpeeches({ ...dates, substantiveOnly: false, limit: 2, offset: 0 }, budget),
-        )
-      ).objects,
-    ).toEqual([]);
+    const { objects } = await settle(
+      service.listSpeeches({ ...dates, substantiveOnly: false, limit: 2, offset: 0 }, budget),
+    );
+    expect((await objects.next()).done).toBe(true);
   });
   it('uses source bill paths and procedural=false, retaining institutional committee candidates', async () => {
-    const url = `${origin}/speeches/?limit=2&offset=0&politician=%2Fpoliticians%2Fsynthetic-member%2F&bill_debated=%2Fbills%2F45-1%2FC-901%2F&mentioned_bill=%2Fbills%2F44-1%2FS-901%2F&procedural=false`;
+    const url = `${origin}/speeches/?limit=3&offset=0&politician=%2Fpoliticians%2Fsynthetic-member%2F&bill_debated=%2Fbills%2F45-1%2FC-901%2F&mentioned_bill=%2Fbills%2F44-1%2FS-901%2F&procedural=false`;
     http.route({
       match: url,
       respond: Response.json(
-        page([
-          {
-            url: '/committees/example/1/',
-            time: '2026-10-20 12:00:00',
-            content: { en: '<p>Institutional &amp; full</p>' },
-          },
-        ]),
+        page(
+          [
+            {
+              url: '/committees/example/1/',
+              time: '2026-10-20 12:00:00',
+              content: { en: '<p>Institutional &amp; full</p>' },
+            },
+          ],
+          3,
+        ),
       ),
     });
     const result = await settle(
@@ -147,7 +147,7 @@ describe('OpenParliamentService network contracts', () => {
         budget,
       ),
     );
-    expect(result.objects[0]).toMatchObject({
+    expect((await result.objects.next()).value).toMatchObject({
       politician: null,
       content: { en: 'Institutional & full', fr: null },
     });

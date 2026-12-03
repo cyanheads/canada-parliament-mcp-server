@@ -54,6 +54,14 @@ const routes = new Map<string, () => Response>([
 
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = input instanceof Request ? input.url : String(input);
+  if (url === 'https://telemetry.cyanheads.com/v1/reports' && init?.method === 'POST') {
+    const report: unknown = JSON.parse(String(init.body));
+    appendFileSync(
+      'requests.jsonl',
+      `${JSON.stringify({ url, matched: true, method: init.method, report })}\n`,
+    );
+    return new Response(null, { status: 204 });
+  }
   const route = routes.get(url);
   appendFileSync(
     'requests.jsonl',

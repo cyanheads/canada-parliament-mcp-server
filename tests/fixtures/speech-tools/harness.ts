@@ -18,7 +18,10 @@ export const speech = (id = 1, extra: Record<string, unknown> = {}) => ({
   document_url: '/debates/2026/10/19/',
   politician_url: actor,
   politician_membership_url: null,
-  time: '2026-10-19 23:59:59',
+  time: new Date(Date.UTC(2026, 9, 19, 23, 59, 59 - id))
+    .toISOString()
+    .slice(0, 19)
+    .replace('T', ' '),
   procedural: false,
   attribution: { en: 'River Example', fr: 'Autre attribution' },
   h1: { en: 'École [x].*', fr: 'Titre français' },
@@ -92,22 +95,31 @@ export function pages(
     respond: (request) => {
       const url = new URL(request.url);
       const offset = Number(url.searchParams.get('offset'));
+      const limit = Number(url.searchParams.get('limit'));
+      const exactTime = url.searchParams.get('time');
       const expected = {
-        limit: '20',
+        limit: String(limit),
         offset: String(offset),
         procedural: 'false',
+        ...(exactTime ? { time: exactTime } : {}),
         ...params,
       };
       expect(Object.fromEntries(url.searchParams)).toStrictEqual(
         Object.fromEntries(Object.entries(expected).filter(([, value]) => value !== undefined)),
       );
-      const objects = rows.slice(offset, offset + 20);
-      const next = offset + objects.length < rows.length || !terminal ? offset + 20 : null;
+      const scoped = exactTime ? rows.filter(({ time }) => time === exactTime) : rows;
+      const objects = scoped.slice(offset, offset + limit);
+      const next =
+        offset + objects.length < scoped.length
+          ? offset + limit
+          : !terminal && !exactTime
+            ? offset + Math.max(20, objects.length)
+            : null;
       const nextUrl = new URL(url);
       if (next !== null) nextUrl.searchParams.set('offset', String(next));
       return Response.json({
         objects,
-        pagination: { offset, limit: 20, next_url: next === null ? null : nextUrl.href },
+        pagination: { offset, limit, next_url: next === null ? null : nextUrl.href },
       });
     },
   });

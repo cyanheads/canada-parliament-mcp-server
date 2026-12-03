@@ -7,6 +7,7 @@ import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import {
   clampCount,
   filterFailure,
+  foldText,
   includesText,
   normalizeFilter,
   normalizePostalCode,
@@ -30,6 +31,61 @@ import {
 import { getOpenParliamentService } from '@/services/openparliament/index.js';
 import { getOurCommonsService, type RosterMember } from '@/services/ourcommons/index.js';
 import { formatResult, measuredTrailer } from './_format.js';
+
+const MAX_NAME_DISTANCE = 2;
+
+function rosterOrder(a: RosterMember, b: RosterMember): number {
+  return (
+    a.lastName.localeCompare(b.lastName, 'en-CA') ||
+    a.firstName.localeCompare(b.firstName, 'en-CA') ||
+    a.personId.localeCompare(b.personId)
+  );
+}
+
+/** Levenshtein distance within two edits. Cells beyond the diagonal band cannot qualify. */
+function nameDistance(query: string[], value: string): number {
+  const target = Array.from(foldText(value));
+  const outside = MAX_NAME_DISTANCE + 1;
+  if (Math.abs(target.length - query.length) > MAX_NAME_DISTANCE) return outside;
+  let previous = new Map<number, number>();
+  let current = new Map<number, number>();
+  for (let j = 0; j <= Math.min(target.length, MAX_NAME_DISTANCE); j++) previous.set(j, j);
+  for (let i = 1; i <= query.length; i++) {
+    current.clear();
+    if (i <= MAX_NAME_DISTANCE) current.set(0, i);
+    const start = Math.max(1, i - MAX_NAME_DISTANCE);
+    const end = Math.min(target.length, i + MAX_NAME_DISTANCE);
+    let best = current.get(0) ?? outside;
+    for (let j = start; j <= end; j++) {
+      const distance = Math.min(
+        (previous.get(j) ?? outside) + 1,
+        (current.get(j - 1) ?? outside) + 1,
+        (previous.get(j - 1) ?? outside) + Number(query[i - 1] !== target[j - 1]),
+      );
+      current.set(j, distance);
+      best = Math.min(best, distance);
+    }
+    if (best > MAX_NAME_DISTANCE) return outside;
+    [previous, current] = [current, previous];
+  }
+  return previous.get(target.length) ?? outside;
+}
+
+function currentNameMiss(name: string, roster: RosterMember[]): string {
+  const query = Array.from(foldText(name));
+  const near = roster
+    .map((member) => ({
+      member,
+      distance: Math.min(nameDistance(query, member.name), nameDistance(query, member.lastName)),
+    }))
+    .filter(({ distance }) => distance <= MAX_NAME_DISTANCE)
+    .sort((a, b) => a.distance - b.distance || rosterOrder(a.member, b.member))
+    .slice(0, 3)
+    .map(({ member }) => `${member.name} (personId ${member.personId})`);
+  return near.length
+    ? `No current roster name matched. Close names: ${near.join(', ')}.`
+    : 'No current roster name matched. No close names found.';
+}
 
 /** Identifiers and known member attributes without inferred historical facts. */
 export const MemberSummarySchema = z
@@ -341,12 +397,7 @@ export const searchMembersTool = tool('canparl_search_members', {
             (!province || row.province === province) &&
             (!party || row.party === party),
         )
-        .sort(
-          (a, b) =>
-            a.lastName.localeCompare(b.lastName, 'en-CA') ||
-            a.firstName.localeCompare(b.firstName, 'en-CA') ||
-            a.personId.localeCompare(b.personId),
-        );
+        .sort(rosterOrder);
       const page = paginate(rows, input.offset, limit.value);
       const members = page.items.map(({ firstName: _first, lastName: _last, ...member }) =>
         MemberSummarySchema.parse({
@@ -362,7 +413,14 @@ export const searchMembersTool = tool('canparl_search_members', {
             ? 'Retry canparl_search_members with offset 0 and the same filters.'
             : postalIds && !candidates.length
               ? 'No sitting MP matched this postal code: it is unassigned, or its riding is vacant. Check the code, or retry canparl_search_members with riding set to the riding name.'
-              : 'No MPs matched; broaden or remove a filter and retry canparl_search_members.',
+              : input.name &&
+                  input.parliament === undefined &&
+                  !input.riding &&
+                  !province &&
+                  !party &&
+                  !postalCode
+                ? currentNameMiss(input.name, roster.data)
+                : 'No MPs matched; broaden or remove a filter and retry canparl_search_members.',
         );
       ctx.enrich({
         totalCount: page.total,

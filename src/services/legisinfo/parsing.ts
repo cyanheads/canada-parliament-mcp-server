@@ -17,7 +17,9 @@ import type {
   BillSummary,
   Chamber,
   LegisinfoSession,
+  Publication,
   ReinstatementLink,
+  SpeakerRuling,
   Stage,
 } from './types.js';
 
@@ -325,17 +327,8 @@ function reinstatementLink(
   if (billCode !== null && (!BILL_CODE.test(billCode) || reinstated === false)) invalidResponse();
   return reinstated === true || billCode !== null ? { session, billCode } : null;
 }
-/**
- * Require one exact bill identity and preserve null versus empty collections. Reinstatement
- * sessions come from `index`, the official session index: the same Parliament's previous or next
- * session when listed, else null, since reinstatement never crosses a dissolution.
- */
-export function parseBillDossier(
-  rows: JsonRecord[],
-  session: string,
-  billCode: string,
-  index: readonly LegisinfoSession[],
-): BillDossier {
+/** Require one exact bill record, without accepting additional dossier records. */
+function requireBillRecord(rows: JsonRecord[], session: string, billCode: string): JsonRecord {
   const matching = rows.filter((row) => {
     const identity = billIdentity(row);
     return identity.session === session && identity.billCode === billCode;
@@ -347,9 +340,43 @@ export function parseBillDossier(
       retryable: false,
     });
   if (matching.length !== 1 || rows.length !== 1) invalidResponse();
+  return row;
+}
+
+function parsePublications(row: JsonRecord): Publication[] | null {
+  return (
+    records(row.Publications)?.map((publication) => {
+      const id = requiredInteger(publication.PublicationId);
+      return {
+        id,
+        typeId: integer(publication.PublicationTypeId),
+        type: bilingual(publication, 'PublicationTypeName'),
+        url: `https://www.parl.ca/DocumentViewer/en/${id}`,
+      };
+    }) ?? null
+  );
+}
+
+/** Match one dossier and read the official bill and publication identities needed for XML reads. */
+export function parseBillPublicationIndex(rows: JsonRecord[], session: string, billCode: string) {
+  const row = requireBillRecord(rows, session, billCode);
+  return { bill: parseBillSummary(row, 'dossier'), publications: parsePublications(row) };
+}
+
+/** Reinstatement sessions stay within the same Parliament and must exist in its session index. */
+export function parseBillDossier(
+  rows: JsonRecord[],
+  session: string,
+  billCode: string,
+  index: readonly LegisinfoSession[],
+): BillDossier {
+  const row = requireBillRecord(rows, session, billCode);
   const stages = row.BillStages == null ? null : record(row.BillStages);
   const year = integer(row.StatuteYear);
   const chapter = scalar(row.StatuteChapter);
+  const riding = text(row.SponsorConstituencyNameEn);
+  const roleId = integer(row.SponsorAffiliationRoleId);
+  const senateAffiliationId = integer(row.SponsorSenateSystemAffiliationId);
   const personId =
     row.SponsorPersonId == null ? null : String(requiredInteger(row.SponsorPersonId));
   const parliament = requiredInteger(row.ParliamentNumber);
@@ -361,11 +388,28 @@ export function parseBillDossier(
   return {
     bill: parseBillSummary(row, 'dossier'),
     sponsor: {
+      chamber:
+        roleId === 3 || senateAffiliationId !== null
+          ? 'Senate'
+          : roleId === 2 || riding !== null || text(row.SponsorConstituencyNameFr) !== null
+            ? 'House'
+            : null,
       name: text(row.SponsorPersonName),
       personId,
-      riding: text(row.SponsorConstituencyNameEn),
+      riding,
       title: bilingual(row, 'SponsorAffiliationTitle'),
     },
+    speakerRulings: parseSpeakerRulings(row),
+    bibliographicNotices:
+      records(row.BibliographicNotices)?.map((notice) => ({
+        title: text(notice.Title),
+        author: text(notice.Author),
+        publication: text(notice.Publication),
+        volumePage: text(notice.VolumePage),
+        publicationDate: text(notice.PublicationDate),
+        classification: text(notice.Classification),
+        languageId: integer(notice.LanguageId),
+      })) ?? null,
     stages: {
       house: records(stages?.HouseBillStages)?.map((stage) => parseStage(stage, 'House')) ?? null,
       senate:
@@ -396,16 +440,7 @@ export function parseBillDossier(
         };
       }) ?? null,
     senateVoteDetails: records(row.SenateVoteDetails),
-    publications:
-      records(row.Publications)?.map((publication) => {
-        const id = requiredInteger(publication.PublicationId);
-        return {
-          id,
-          typeId: integer(publication.PublicationTypeId),
-          type: bilingual(publication, 'PublicationTypeName'),
-          url: `https://www.parl.ca/DocumentViewer/en/${id}`,
-        };
-      }) ?? null,
+    publications: parsePublications(row),
     statute:
       year !== null && chapter !== null
         ? { year, chapter, citation: `S.C. ${year}, c. ${chapter}` }
@@ -441,4 +476,23 @@ export function parseBillDossier(
     },
     similarBills: parseSimilarBills(row.SimilarBills),
   };
+}
+
+/** The two source collections establish chamber and preserve their own order. */
+function parseSpeakerRulings(row: JsonRecord): SpeakerRuling[] | null {
+  const house = records(row.HouseRulingAndStatements);
+  const senate = records(row.SenateRulingAndStatements);
+  if (house === null && senate === null) return null;
+  const parse = (entry: JsonRecord, chamber: Chamber): SpeakerRuling => ({
+    name: bilingual(entry, 'EventTypeName'),
+    chamber,
+    sittingNumber: scalar(entry.MeetingNumber),
+    hansardNumber: integer(entry.HansardNumber),
+    dateTime: text(entry.RulingStatementDateTime),
+    url: bilingual(entry, 'Url'),
+  });
+  return [
+    ...(house ?? []).map((entry) => parse(entry, 'House')),
+    ...(senate ?? []).map((entry) => parse(entry, 'Senate')),
+  ];
 }

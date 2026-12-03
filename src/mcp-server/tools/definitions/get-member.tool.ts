@@ -32,6 +32,7 @@ import {
 import {
   getOpenParliamentService,
   type PoliticianProfile,
+  type SponsoredBill,
   type Vote,
 } from '@/services/openparliament/index.js';
 import {
@@ -56,6 +57,7 @@ const nullableText = () => z.string().nullable();
  * and OpenParliament ballots stay small; official ballots page a feed already read whole.
  */
 const SPONSORED_BILLS_CAP = 5;
+const BILL_IDENTITY_ORDER = new Intl.Collator('en-CA', { numeric: true });
 const OPENPARLIAMENT_VOTES_CAP = 10;
 const OFFICIAL_VOTES_CAP = 100;
 const BallotSchema = z
@@ -112,6 +114,9 @@ const SponsoredBillSchema = z
   .object({
     session: z.string().describe('Source bill session.'),
     billCode: z.string().describe('Source bill code.'),
+    introduced: nullableText().describe(
+      'Introduction date YYYY-MM-DD from the sponsor index, or null.',
+    ),
     title: BilingualTextSchema.describe('Source bill title translations.'),
     status: nullableText().describe('OpenParliament status wording, or null.'),
     url: z.string().describe('Absolute HTTPS bill URL.'),
@@ -189,7 +194,7 @@ function activitySchema<T extends z.ZodType, N extends z.ZodType>(item: T, total
     .strict()
     .describe('Independently pageable activity section.');
 }
-interface Activity<T, Total extends number | null = null> {
+interface Activity<T> {
   failure: Failure | null;
   hasMore: boolean;
   items: T[];
@@ -197,7 +202,7 @@ interface Activity<T, Total extends number | null = null> {
   nextOffset: number | null;
   offset: number;
   status: 'available' | 'unavailable' | 'not_requested';
-  total: Total;
+  total: number | null;
 }
 function section<T>(offset: number, limit: number, unavailable: Failure | null): Activity<T> {
   return {
@@ -211,13 +216,13 @@ function section<T>(offset: number, limit: number, unavailable: Failure | null):
     failure: limit === 0 ? null : unavailable,
   };
 }
-function available<T, Total extends number | null>(
+function available<T>(
   items: T[],
   offset: number,
   limit: number,
   nextOffset: number | null,
-  total: Total,
-): Activity<T, Total> {
+  total: number | null,
+): Activity<T> {
   return {
     status: 'available',
     items,
@@ -317,8 +322,15 @@ export const getMemberTool = tool('canparl_get_member', {
     sponsoredBills: activitySchema(
       SponsoredBillSchema,
       z
-        .null()
-        .describe('Always null: OpenParliament bill pages carry no count; follow nextOffset.'),
+        .number()
+        .int()
+        .nonnegative()
+        .nullable()
+        .describe(
+          'Exact sponsor-index row count before paging, or null if unavailable or not requested.',
+        ),
+    ).describe(
+      'Sponsored bills ordered by introduction date newest first, with undated bills last.',
     ),
     recentVotes: activitySchema(
       MemberVoteSchema,
@@ -580,7 +592,7 @@ export const getMemberTool = tool('canparl_get_member', {
         billLimit.value,
         fallbackFailure,
       );
-      let recentVotes: Activity<z.infer<typeof MemberVoteSchema>, number | null> = section(
+      let recentVotes: Activity<z.infer<typeof MemberVoteSchema>> = section(
         input.votesOffset,
         voteLimit.value,
         fallbackFailure,
@@ -645,25 +657,40 @@ export const getMemberTool = tool('canparl_get_member', {
         );
       if (profile && billLimit.value) {
         try {
-          request.throwIfAborted();
-          const page = await service.listBills(
-            { sponsor: profile.slug, limit: billLimit.value, offset: input.billsOffset },
-            request,
+          const rows: SponsoredBill[] = [];
+          for (let offset = 0; ; ) {
+            request.throwIfAborted();
+            const source = await service.listSponsoredBills(
+              { sponsor: profile.slug, limit: 100, offset },
+              request,
+            );
+            provenance.push(...source.provenance);
+            rows.push(...source.objects);
+            if (source.nextOffset === null) break;
+            offset = source.nextOffset;
+          }
+          const page = paginate(
+            rows.sort(
+              (a, b) =>
+                (b.introduced ?? '').localeCompare(a.introduced ?? '') ||
+                BILL_IDENTITY_ORDER.compare(a.url, b.url),
+            ),
+            input.billsOffset,
+            billLimit.value,
           );
-          provenance.push(...page.provenance);
           const items = [];
-          for (const row of page.objects) {
+          for (const row of page.items) {
             const detail = await service.getBill(row.session, row.billCode, request);
             provenance.push(...detail.provenance);
             const { session, billCode, title, status, url } = detail.data;
-            items.push({ session, billCode, title, status, url });
+            items.push({ session, billCode, introduced: row.introduced, title, status, url });
           }
           sponsoredBills = available(
             items,
             input.billsOffset,
             billLimit.value,
-            page.nextOffset,
-            null,
+            page.pagination.nextOffset,
+            page.total,
           );
         } catch (error) {
           request.throwIfOuterAborted();
@@ -779,9 +806,8 @@ export const getMemberTool = tool('canparl_get_member', {
         notices.push(
           'votesSession and votesBillCode filter official ballots, which need one official personId; this member has none, so remove them to read OpenParliament ballots.',
         );
-      const empty = (value: Activity<unknown, number | null>) =>
+      const empty = (value: Activity<unknown>) =>
         value.status === 'available' && !value.items.length;
-      // An OpenParliament page carries no count, so only its empty first page shows an empty section.
       if (empty(sponsoredBills))
         notices.push(
           input.billsOffset

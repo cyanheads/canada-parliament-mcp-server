@@ -84,13 +84,13 @@ function province(value: unknown): string | null {
     return malformed('province');
   }
 }
-function date(value: unknown): string | null {
-  const raw = text(value);
+function date(value: unknown, field = 'date'): string | null {
+  const raw = text(value, field);
   if (raw === null) return null;
   try {
     return normalizeDate(raw);
   } catch {
-    return malformed('date');
+    return malformed(field);
   }
 }
 /** Missing count remains null; anything but a non-negative safe integer is malformed. */
@@ -170,7 +170,7 @@ export function parseJson(body: string): unknown {
 export function parsePage<T>(
   value: unknown,
   requested: URL,
-  parse: (value: unknown) => T,
+  parse: (value: unknown, index: number) => T,
 ): { objects: T[]; nextOffset: number | null } {
   const root = record(value);
   if (!Array.isArray(root.objects)) return malformed('objects');
@@ -310,6 +310,11 @@ export function parseBill(value: unknown): Bill {
     url: `${PUBLIC_ORIGIN}${path}`,
   };
 }
+/** Parse the introduction date only where sponsor activity uses it to order its list. */
+export function parseSponsoredBill(value: unknown) {
+  const raw = record(value);
+  return { ...parseBill(raw), introduced: date(raw.introduced, 'introduced') };
+}
 /** Ballots retain the upstream's exact vote vocabulary. */
 export function parseBallot(value: unknown): Ballot {
   const raw = record(value);
@@ -347,19 +352,34 @@ export function parseVote(value: unknown): Vote {
     url: `${PUBLIC_ORIGIN}${path}`,
   };
 }
+/** Read only the sort key for a rank used to establish a tie boundary. */
+export function parseSpeechCandidate(value: unknown, rankOnly: boolean) {
+  const raw = record(value);
+  const time = speechTime(raw);
+  return { time, speech: rankOnly ? null : materializeSpeech(raw, time) };
+}
+
+function speechTime(raw: RecordValue) {
+  const time = requiredText(raw.time, 'time');
+  if (!/^\d{4}-\d{2}-\d{2} (?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(time)) return malformed('time');
+  date(time.slice(0, 10));
+  return time;
+}
+
 /**
  * Candidate speech parser; committee exclusion and language selection belong to the bounded tool
  * scan. Pre-2006 rows carry a blank `source_id`, so the source path identifies them.
  */
 export function parseSpeech(value: unknown): Speech {
   const raw = record(value);
+  return materializeSpeech(raw, speechTime(raw));
+}
+
+function materializeSpeech(raw: RecordValue, time: string): Speech {
   const path = sourcePath(raw.url, DOCUMENT_PATH);
   const actor = raw.politician_url == null ? null : politicianPath(raw.politician_url);
   const { procedural } = raw;
   if (procedural != null && typeof procedural !== 'boolean') return malformed('procedural');
-  const time = requiredText(raw.time, 'time');
-  if (!/^\d{4}-\d{2}-\d{2} (?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(time)) return malformed('time');
-  date(time.slice(0, 10));
   return {
     id: filled(text(raw.source_id)) ?? path,
     speaker: speechText(raw.attribution),

@@ -176,9 +176,11 @@ const SECTIONS = [
   'webReferences',
   'reinstatement',
   'similarBills',
+  'speakerRulings',
+  'bibliographicNotices',
 ];
 const SECTION =
-  '(?:sponsor|stages\\.house|stages\\.senate|stages\\.royalAssent|interChamberMessages|divisions|senateVoteDetails|publications|statute|summary\\.en|summary\\.fr|notes\\.en|notes\\.fr|milestones|webReferences|reinstatement|similarBills)';
+  '(?:sponsor|stages\\.house|stages\\.senate|stages\\.royalAssent|interChamberMessages|divisions|senateVoteDetails|publications|statute|summary\\.en|summary\\.fr|notes\\.en|notes\\.fr|milestones|webReferences|reinstatement|similarBills|speakerRulings|bibliographicNotices)';
 const SEGMENTS = ['introduction', 'headings', 'body', 'schedules'];
 const SEGMENT = '(?:introduction|headings|body|schedules)';
 

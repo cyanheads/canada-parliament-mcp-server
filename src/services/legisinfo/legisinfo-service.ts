@@ -3,9 +3,11 @@
  * @module services/legisinfo/legisinfo-service
  */
 import {
+  JsonRpcErrorCode,
   McpError,
   notFound,
   serviceUnavailable,
+  timeout,
   validationError,
 } from '@cyanheads/mcp-ts-core/errors';
 import {
@@ -29,6 +31,7 @@ import {
   billIdentity,
   invalidResponse,
   parseBillDossier,
+  parseBillPublicationIndex,
   parseBillRecords,
   parseBillSummary,
   parseCurrentSession,
@@ -56,11 +59,17 @@ const FIFTEEN_MINUTES = 900_000;
 const BILL_TEXT_CACHE_BYTES = 32 * 1024 * 1024;
 const REDIRECTS = [301, 302, 303, 307, 308];
 const UNKNOWN_SESSION = { reason: 'unknown_session', retryable: false };
+/** Recovery shared by the bill-text service error and its advertised tool contract. */
+export const BILL_TEXT_TIMEOUT_HINT =
+  'Retry shortly with the same publication and language. Parliament’s document viewer can take longer on the first request for a version.';
 interface CacheEntry {
   data: unknown;
   expiresAt: number;
   source: Source;
 }
+type DossierRead =
+  | { kind: 'full'; dossier: BillDossier }
+  | { kind: 'publications'; dossier: ReturnType<typeof parseBillPublicationIndex> };
 /** A located bill version, with its parsed text when that fits the cache ceiling. */
 interface BillTextEntry {
   bytes: number;
@@ -405,16 +414,61 @@ export class LegisinfoService {
     billCode: string,
     request: RequestContext,
   ): Promise<SourceResult<BillDossier>> {
+    const { cacheKey, data, provenance } = await this.loadBill(session, billCode, request, false);
+    if (data.kind === 'publications') {
+      this.cache.delete(cacheKey);
+      invalidResponse();
+    }
+    return { data: data.dossier, provenance };
+  }
+
+  /** Read bill identity and publications even when another dossier section cannot be decoded. */
+  async getBillPublicationIndex(session: string, billCode: string, request: RequestContext) {
+    const { data, provenance } = await this.loadBill(session, billCode, request, true);
+    const { bill, publications } = data.dossier;
+    return { data: { bill, publications }, provenance };
+  }
+
+  private async loadBill(
+    session: string,
+    billCode: string,
+    request: RequestContext,
+    acceptPublicationsOnly: boolean,
+  ) {
     const code = billCodeToken(billCode);
     const verified = await this.verifySession(session, request);
-    const result = await this.load(
-      `/legisinfo/en/bill/${verified.data}/${code.toLowerCase()}/json`,
+    const path = `/legisinfo/en/bill/${verified.data}/${code.toLowerCase()}/json`;
+    const result = await this.load<DossierRead>(
+      path,
       FIVE_MINUTES,
-      (body) => parseBillDossier(parseBillRecords(body), verified.data, code, verified.index),
+      (body) => {
+        const rows = parseBillRecords(body);
+        try {
+          return {
+            kind: 'full',
+            dossier: parseBillDossier(rows, verified.data, code, verified.index),
+          };
+        } catch (error) {
+          if (
+            !acceptPublicationsOnly ||
+            !(error instanceof McpError) ||
+            error.code !== JsonRpcErrorCode.SerializationError
+          )
+            throw error;
+          return {
+            kind: 'publications',
+            dossier: parseBillPublicationIndex(rows, verified.data, code),
+          };
+        }
+      },
       request,
       true,
     );
-    return { data: result.data, provenance: [...verified.provenance, ...result.provenance] };
+    return {
+      cacheKey: new URL(path, ORIGIN).href,
+      data: result.data,
+      provenance: [...verified.provenance, ...result.provenance],
+    };
   }
 
   /**
@@ -477,7 +531,7 @@ export class LegisinfoService {
       this.pacer.run(
         async () => {
           request.throwIfAborted();
-          const deadlineAt = Date.now() + Math.min(10_000, attempt.remainingMs);
+          const deadlineAt = request.deadlineAt;
           let page = new URL(url);
           let result = await this.hop(page, deadlineAt, attempt.signal, request, 'text/html');
           if (result.kind === 'redirect') {
@@ -518,7 +572,7 @@ export class LegisinfoService {
           request.throwIfAborted();
           const result = await this.hop(
             new URL(xmlUrl),
-            Date.now() + Math.min(10_000, attempt.remainingMs),
+            request.deadlineAt,
             attempt.signal,
             request,
             'application/xml, text/xml',
@@ -619,20 +673,21 @@ export class LegisinfoService {
   }
 
   /**
-   * One operation under the caller's budget: retried twice on transient failures within
-   * `min(20 s, remaining)`; caller cancellation and the call deadline always win.
+   * Feed operations share up to 20 seconds across attempts. Publication reads can use the
+   * remaining upstream budget to wait for the viewer to prepare a version.
    */
   private async retrying<T>(
     request: RequestContext,
-    operation: string,
+    operation: 'legisinfo.fetch' | 'legisinfo.bill_text_page' | 'legisinfo.bill_text_xml',
     run: (attempt: RetryAttempt) => Promise<T>,
   ): Promise<T> {
+    const publication = operation !== 'legisinfo.fetch';
     try {
       const result = await withRetry(run, {
         operation,
         context: request.context,
         signal: request.signal,
-        deadlineMs: Math.min(20_000, request.remainingMs()),
+        deadlineMs: publication ? request.remainingMs() : Math.min(20_000, request.remainingMs()),
         maxRetries: 2,
         baseDelayMs: 1000,
         maxDelayMs: 5000,
@@ -640,6 +695,22 @@ export class LegisinfoService {
       request.throwIfAborted();
       return result;
     } catch (error) {
+      request.throwIfOuterAborted();
+      if (
+        publication &&
+        (request.signal.aborted ||
+          (error instanceof McpError && error.code === JsonRpcErrorCode.Timeout))
+      ) {
+        throw timeout(
+          'The official bill text did not arrive within the upstream time budget.',
+          {
+            reason: 'bill_text_timeout',
+            retryable: true,
+            recovery: { hint: BILL_TEXT_TIMEOUT_HINT },
+          },
+          { cause: error },
+        );
+      }
       request.throwIfAborted();
       throw error;
     }

@@ -44,6 +44,8 @@ const sectionNames = [
   'webReferences',
   'reinstatement',
   'similarBills',
+  'speakerRulings',
+  'bibliographicNotices',
 ];
 /** Sessions the captured dossiers' picker advertises: each fixture's own and its reinstatement counterparts. */
 const realSessions = [
@@ -75,7 +77,13 @@ function realBill(name: RealDossier) {
 }
 /** Values the sparse `rawBill()` dossier carries; every section not listed here is null. */
 const sparseSections: Record<string, unknown> = {
-  sponsor: { name: null, personId: null, riding: null, title: { en: null, fr: null } },
+  sponsor: {
+    chamber: null,
+    name: null,
+    personId: null,
+    riding: null,
+    title: { en: null, fr: null },
+  },
   milestones: {
     houseFirstReading: null,
     houseSecondReading: null,
@@ -271,6 +279,149 @@ describe('canparl_get_bill production contract', () => {
     );
     expect(selected).toMatchObject({ kind: 'section', sponsor: full.sponsor });
   });
+  it('keeps an official sponsor ID available by itself after outlining the dossier', async () => {
+    const { session, billCode } = routeReal('45-1-c-15');
+    const bill = { session, billCode };
+    const outline = check(await call(bill));
+    expect(outline.kind).toBe('outline');
+    const selected = check(await call({ ...bill, section: 'sponsor' }));
+    expect(selected.sponsor).toMatchObject({ personId: '88633' });
+    expect(selected.sponsor).toEqual(outline.sponsor);
+    expect(outline.sponsor?.chamber).toBe('House');
+  });
+  it('identifies a Senate sponsor independently of a bill’s originating chamber', async () => {
+    http.route({
+      match: detail(),
+      respond: Response.json([
+        rawBill('C-901', {
+          SponsorPersonName: 'Example Senator',
+          SponsorPersonId: 95498,
+          SponsorSenateSystemAffiliationId: 208003,
+        }),
+      ]),
+    });
+    const full = check(await call());
+    expect(full.sponsor).toEqual({
+      name: 'Example Senator',
+      personId: '95498',
+      riding: null,
+      chamber: 'Senate',
+      title: { en: null, fr: null },
+    });
+    expect(
+      check(await call({ session: '45-1', billCode: 'C-901', section: 'sponsor' })),
+    ).toMatchObject({ sponsor: full.sponsor });
+  });
+  it('pages indexed rulings across chambers without discarding bilingual URLs', async () => {
+    http.route({
+      match: detail(),
+      respond: Response.json([
+        rawBill('C-901', {
+          HouseRulingAndStatements: [
+            {
+              MeetingNumber: 298,
+              HansardNumber: 12671602,
+              RulingStatementDateTime: '2024-04-11T15:11:12',
+            },
+          ],
+          SenateRulingAndStatements: [
+            {
+              EventTypeNameEn: 'Ruling',
+              EventTypeNameFr: 'Décision',
+              MeetingNumber: 42,
+              ChamberOrganizationId: 1,
+              UrlEn: 'https://sencanada.ca/en/example',
+              UrlFr: 'https://sencanada.ca/fr/example',
+            },
+          ],
+        }),
+      ]),
+    });
+    const input = { session: '45-1', billCode: 'C-901', section: 'speakerRulings', limit: 1 };
+    const first = check(await call(input));
+    expect(first).toMatchObject({
+      speakerRulings: [
+        {
+          chamber: 'House',
+          sittingNumber: '298',
+          hansardNumber: 12671602,
+          dateTime: '2024-04-11T15:11:12',
+          url: { en: null, fr: null },
+        },
+      ],
+      pagination: { total: 2, nextOffset: 1 },
+    });
+    const second = check(await call({ ...input, offset: first.pagination?.nextOffset }));
+    expect(second).toMatchObject({
+      speakerRulings: [
+        {
+          chamber: 'Senate',
+          sittingNumber: '42',
+          name: { en: 'Ruling', fr: 'Décision' },
+          url: { en: 'https://sencanada.ca/en/example', fr: 'https://sencanada.ca/fr/example' },
+        },
+      ],
+      pagination: { total: 2, nextOffset: null },
+    });
+  });
+  it('preserves bibliography source order and sparse fields while paging at the cap', async () => {
+    http.route({
+      match: detail(),
+      respond: Response.json([
+        rawBill('C-901', {
+          BibliographicNotices: Array.from({ length: 101 }, (_, index) => ({
+            Title: `Notice ${index}`,
+            Author: 'Example',
+            Publication: 'Example Journal',
+            VolumePage: index === 100 ? '1 PDF file (21 p.)' : '',
+            PublicationDate: index === 0 ? 'Summer 2001' : '',
+            Classification: index === 0 ? 'JL86 P64 I88' : '',
+            LanguageId: index === 100 ? 3 : 1,
+          })),
+        }),
+      ]),
+    });
+    const input = {
+      session: '45-1',
+      billCode: 'C-901',
+      section: 'bibliographicNotices',
+      limit: 101,
+    };
+    const outline = check(await call());
+    expect(outline).toMatchObject({
+      kind: 'outline',
+      sections: expect.arrayContaining([{ name: 'bibliographicNotices', count: 101 }]),
+    });
+    const first = check(await call(input));
+    expect(first.bibliographicNotices?.map(({ title }) => title)).toEqual(
+      Array.from({ length: 100 }, (_, index) => `Notice ${index}`),
+    );
+    expect(first.bibliographicNotices?.[0]).toEqual({
+      title: 'Notice 0',
+      author: 'Example',
+      publication: 'Example Journal',
+      volumePage: null,
+      publicationDate: 'Summer 2001',
+      classification: 'JL86 P64 I88',
+      languageId: 1,
+    });
+    expect(first.pagination).toMatchObject({ total: 101, limit: 100, nextOffset: 100 });
+    expect(check(await call({ ...input, offset: 100 }))).toMatchObject({
+      bibliographicNotices: [
+        {
+          title: 'Notice 100',
+          languageId: 3,
+          publicationDate: null,
+          volumePage: '1 PDF file (21 p.)',
+        },
+      ],
+      pagination: { nextOffset: null },
+    });
+    expect(check(await call({ ...input, offset: 101 }))).toMatchObject({
+      bibliographicNotices: [],
+      disclosure: 'Offset is past the end of this section.',
+    });
+  });
   it.each([
     'stages.house',
     'stages.senate',
@@ -281,6 +432,8 @@ describe('canparl_get_bill production contract', () => {
     'publications',
     'webReferences',
     'similarBills',
+    'speakerRulings',
+    'bibliographicNotices',
   ])('keeps empty and past-end pages explicit for %s', async (section) => {
     http.route({
       match: detail(),
@@ -297,6 +450,8 @@ describe('canparl_get_bill production contract', () => {
           Publications: [],
           WebReferences: [],
           SimilarBills: [],
+          HouseRulingAndStatements: [],
+          BibliographicNotices: [],
         }),
       ]),
     });
@@ -619,6 +774,7 @@ describe('canparl_get_bill production contract', () => {
         url: 'https://www.parl.ca/legisinfo/en/bill/45-1/c-901',
       },
       sponsor: {
+        chamber: 'House',
         name: 'Synthetic Sponsor',
         personId: '90909',
         riding: 'Synthetic Bay',
@@ -697,6 +853,8 @@ describe('canparl_get_bill production contract', () => {
       ],
       reinstatement: { from: null, as: null },
       similarBills: null,
+      speakerRulings: null,
+      bibliographicNotices: null,
       provenance: [
         {
           source: 'legisinfo',
@@ -1038,7 +1196,7 @@ describe('canparl_get_bill production contract', () => {
     );
     expect(http.calls).toHaveLength(0);
   });
-  it('outlines 45-1 C-15 with its sponsor, statute, milestones, and reinstatement inline and all 17 sections', async () => {
+  it('outlines 45-1 C-15 with its sponsor, statute, milestones, and reinstatement inline and all 19 sections', async () => {
     const { parsed, ...bill } = routeReal('45-1-c-15');
     const reply = await call(bill);
     const outline = check(reply);
@@ -1169,7 +1327,7 @@ describe('canparl_get_bill production contract', () => {
     const references = check(await call({ ...bill, section: 'webReferences' }));
     expect(references).toMatchObject({ webReferences: [], disclosure: 'Section has no records.' });
   });
-  it('outlines 41-2 C-201 now that its similar bills cross the threshold, counting all 17 sections', async () => {
+  it('outlines 41-2 C-201 now that its similar bills cross the threshold, counting all 19 sections', async () => {
     const bill = routeReal('41-2-c-201');
     const reply = await call({ session: bill.session, billCode: bill.billCode });
     const outline = check(reply);
@@ -1189,6 +1347,8 @@ describe('canparl_get_bill production contract', () => {
       publications: 1,
       webReferences: 0,
       similarBills: 6,
+      speakerRulings: 0,
+      bibliographicNotices: 0,
     };
     expect(outline.sections).toEqual(
       sectionNames.map((name) => ({ name, count: counts[name] ?? null })),

@@ -333,7 +333,7 @@ export function stripAccents(value: string): string {
  * only: compatibility forms such as `²` and `ﬁ` stay distinct. Runs in time linear in the value's
  * length.
  */
-function foldText(value: string): string {
+export function foldText(value: string): string {
   return stripAccents(value.toLocaleLowerCase(COMPARISON_LOCALE))
     .replace(/œ/g, 'oe')
     .replace(/[‐-―−]/g, '-')

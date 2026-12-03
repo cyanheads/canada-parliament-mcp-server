@@ -58,7 +58,7 @@ describe('canparl_search_bills production contract', () => {
   const feed = (data = rows) => http.route({ match: listing(), respond: Response.json(data) });
   const call = (input: Record<string, unknown> = {}) =>
     settle(runToolContract(searchBillsTool, input));
-  const sponsor = (pages: string[][], continuation = false) => {
+  const sponsor = (pages: string[][], continuation = false, introduced?: string) => {
     http.route({
       match: profile,
       respond: Response.json({ url: '/politicians/synthetic-member/', name: 'Synthetic Member' }),
@@ -77,6 +77,7 @@ describe('canparl_search_bills production contract', () => {
         nextUrl.searchParams.set('offset', String(offset + 100));
         return Response.json({
           objects: (pages[index] ?? []).map((code) => ({
+            introduced,
             session: '45-1',
             number: code,
             url: `/bills/45-1/${code}/`,
@@ -414,9 +415,9 @@ describe('canparl_search_bills production contract', () => {
       expect(result.structuredContent).toMatchObject({ appliedFilters: { billCode: 'C-15A' } });
     },
   );
-  it('intersects split-bill sponsor rows by their exact suffixed code', async () => {
+  it('intersects exact suffixed sponsor bill codes regardless of the unused introduction date', async () => {
     feed(split);
-    sponsor([['C-15A', 'C-16']]);
+    sponsor([['C-15A', 'C-16']], false, '2026-10-20T00:00:00Z');
     const result = await call({ session: '45-1', sponsor: 'synthetic-member' });
     check(result);
     expect(codes(result)).toEqual(['C-15A', 'C-16']);

@@ -277,6 +277,57 @@ describe('LegisinfoService network contract', () => {
     });
     expect(http.calls).toHaveLength(2);
   });
+  it.each([true, false])(
+    'shares one validated dossier across publications and full reads (publications first: %s)',
+    async (publicationsFirst) => {
+      sessions();
+      http.route({
+        match: detail,
+        respond: Response.json([
+          {
+            ...bill,
+            Publications: [{ PublicationId: 13577949 }],
+            BibliographicNotices: [{ Title: 'A separate citation' }],
+          },
+        ]),
+      });
+      const publications = () => service.getBillPublicationIndex('45-1', 'C-901', budget);
+      const full = () => service.getBill('45-1', 'C-901', budget);
+      await settle(publicationsFirst ? publications() : full());
+      const narrow = await publications();
+      narrow.data.bill.longTitle.en = 'mutated';
+      const dossier = await full();
+      expect(dossier.data.bill.longTitle.en).toBe('Synthetic bill');
+      expect(dossier.data.bibliographicNotices?.[0]?.title).toBe('A separate citation');
+      expect((await publications()).data.publications?.[0]?.id).toBe(13577949);
+      expect(dossier.provenance[1]).toMatchObject({ url: detail, cached: true });
+      expect(http.calls).toHaveLength(2);
+    },
+  );
+  it('evicts a publication-warmed dossier when the full projection fails validation', async () => {
+    sessions();
+    let reads = 0;
+    http.route({
+      match: detail,
+      respond: () =>
+        Response.json([
+          {
+            ...bill,
+            Publications: [{ PublicationId: 13577949 }],
+            BibliographicNotices: ++reads === 1 ? 'unexpected shape' : [],
+          },
+        ]),
+    });
+    const narrow = await settle(service.getBillPublicationIndex('45-1', 'C-901', budget));
+    expect(narrow.data.publications?.[0]?.id).toBe(13577949);
+    await expect(service.getBill('45-1', 'C-901', budget)).rejects.toMatchObject({
+      data: { reason: 'upstream_response_invalid' },
+    });
+    const full = await settle(service.getBill('45-1', 'C-901', budget));
+    expect(full.data.bibliographicNotices).toEqual([]);
+    expect(full.provenance[1]?.cached).toBe(false);
+    expect(reads).toBe(2);
+  });
   it.each([
     new Response('', { status: 404 }),
     new Response('', { status: 302, headers: { location: '/ErrorPage/en?StatusCode=404' } }),
@@ -661,6 +712,37 @@ describe('LegisinfoService bill text', () => {
   const s2Urls = [viewerUrl(S2), s2Page, capturedXml.s2En];
 
   describe('reads', () => {
+    it.each(['page', 'xml'] as const)(
+      'waits for a cold %s within the remaining call budget',
+      async (leg) => {
+        routeS2({
+          [leg]: async (request: Request) => {
+            await new Promise<void>((resolve, reject) => {
+              const timer = setTimeout(resolve, 25_000);
+              request.signal.addEventListener(
+                'abort',
+                () => {
+                  clearTimeout(timer);
+                  reject(request.signal.reason);
+                },
+                { once: true },
+              );
+            });
+            return leg === 'xml'
+              ? billXml('S-2_1_E.xml')
+              : viewerPage('viewer-S-2-first-reading.html');
+          },
+        });
+        const reading = readS2().then(
+          (result) => result.data.body[0]?.text?.split('\n')[0],
+          (error: unknown) => error,
+        );
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(await reading).toBe(s2FirstLine);
+        expect(urls()).toEqual(s2Urls);
+      },
+    );
+
     it('follows the viewer redirect to the page head, then the XML, with manual redirects and source headers', async () => {
       routeS2();
       const result = await settle(service.getBillText('045-01', 'bill s2', S2, 'en', budget));
@@ -817,7 +899,12 @@ describe('LegisinfoService bill text', () => {
             }),
           ),
       });
-      expect(await failure(readS2())).toMatchObject({ code: JsonRpcErrorCode.Timeout });
+      const reading = readS2().catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(45_001);
+      expect(await reading).toMatchObject({
+        code: JsonRpcErrorCode.Timeout,
+        data: { reason: 'bill_text_timeout', retryable: true },
+      });
       expect(urls().slice(0, 3)).toEqual(s2Urls);
     });
   });

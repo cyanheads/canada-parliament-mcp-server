@@ -69,6 +69,21 @@ describe('canparl_get_member production contract', () => {
     );
   };
   const disabled = { sponsoredBills: 0, recentVotes: 0 };
+  it('skips the sponsor index with zero limit and retains the requested offset', async () => {
+    json(http, actor, profile({ other_info: {}, image: null }));
+    const data = parity(await call({ slug: actor, ...disabled, billsOffset: 9 }), getMemberTool);
+    expect(data.sponsoredBills).toEqual({
+      status: 'not_requested',
+      offset: 9,
+      limit: 0,
+      total: null,
+      items: [],
+      hasMore: false,
+      nextOffset: null,
+      failure: null,
+    });
+    expect(http.calls.map((call) => call.request.url)).toEqual([`${origin}${actor}`]);
+  });
   it.each([{ personId: '1787' }, { slug: '1787' }])(
     'crosswalks the captured Judy Sgro name/alias/ID through %j on both surfaces',
     async (input) => {
@@ -118,6 +133,112 @@ describe('canparl_get_member production contract', () => {
     number: `C-${number}`,
     name: { en: 'Act [one]\n# title', fr: 'Loi `deux`' },
     ...(detail ? { status: { en: 'At second reading' } } : {}),
+  });
+  it('sorts the whole sponsor index before hydration and retains the total past the end', async () => {
+    json(http, actor, profile({ other_info: {}, image: null }));
+    const initial = Array.from({ length: 100 }, (_, i) => ({
+      ...bill(i + 1),
+      ...(i === 1 || i === 99 ? { introduced: '2026-02-01' } : {}),
+    }));
+    const tail = [
+      { ...bill(101), introduced: null },
+      { ...bill(102), introduced: '2026-03-01' },
+    ];
+    const first = page(
+      http,
+      '/bills/',
+      { limit: 100, offset: 0, sponsor_politician: actor },
+      initial,
+      100,
+    );
+    const next = page(
+      http,
+      '/bills/',
+      { limit: 100, offset: 100, sponsor_politician: actor },
+      tail,
+    );
+    for (const number of [102, 2, 100, 1])
+      json(http, `/bills/45-1/C-${number}/`, {
+        ...bill(number, true),
+        introduced: '2026-01-01T00:00:00Z',
+      });
+    for (const [offset, expected, nextOffset] of [
+      [
+        0,
+        [
+          ['C-102', '2026-03-01'],
+          ['C-2', '2026-02-01'],
+        ],
+        2,
+      ],
+      [
+        2,
+        [
+          ['C-100', '2026-02-01'],
+          ['C-1', null],
+        ],
+        4,
+      ],
+      [109, [], null],
+    ] as const) {
+      const result = parity(
+        await call({ slug: actor, sponsoredBills: 2, recentVotes: 0, billsOffset: offset }),
+        getMemberTool,
+      );
+      const section = result.sponsoredBills as {
+        items: { billCode: string; introduced: string | null; status: string }[];
+      };
+      expect(section).toMatchObject({
+        status: 'available',
+        offset,
+        limit: 2,
+        total: 102,
+        nextOffset,
+        hasMore: nextOffset !== null,
+        failure: null,
+      });
+      expect(section.items.map(({ billCode, introduced }) => [billCode, introduced])).toEqual(
+        expected,
+      );
+      expect(section.items.every(({ status }) => status === 'At second reading')).toBe(true);
+    }
+    expect(http.calls.map((call) => call.request.url)).toEqual([
+      `${origin}${actor}`,
+      first,
+      next,
+      ...[102, 2, 100, 1].map((n) => `${origin}/bills/45-1/C-${n}/`),
+    ]);
+  });
+  it('discards an incomplete sponsor scan before attempting any bill hydration', async () => {
+    json(http, actor, profile({ other_info: {}, image: null }));
+    const first = page(
+      http,
+      '/bills/',
+      { limit: 100, offset: 0, sponsor_politician: actor },
+      [bill(1)],
+      100,
+    );
+    const next = page(http, '/bills/', { limit: 100, offset: 100, sponsor_politician: actor }, [
+      { ...bill(2), introduced: '2026-02-29' },
+    ]);
+    const result = parity(await call({ slug: actor, recentVotes: 0 }), getMemberTool);
+    expect(result.sponsoredBills).toMatchObject({
+      status: 'unavailable',
+      items: [],
+      total: null,
+      nextOffset: null,
+      hasMore: false,
+      failure: {
+        code: 'SerializationError',
+        reason: 'enrichment_unavailable',
+        retryable: false,
+        recovery: expect.stringContaining('returned identifier'),
+      },
+    });
+    expect(result.provenance).toEqual(
+      expect.arrayContaining([expect.objectContaining({ url: first })]),
+    );
+    expect(http.calls.map((call) => call.request.url)).toEqual([`${origin}${actor}`, first, next]);
   });
   const ballot = (number: number) => ({
     politician_url: actor,
@@ -271,13 +392,14 @@ describe('canparl_get_member production contract', () => {
   );
   it('hydrates independent activity pages and preserves actual detail status and subject', async () => {
     json(http, actor, profile({ other_info: {}, image: null }));
-    page(
-      http,
-      '/bills/',
-      { limit: 2, offset: 7, sponsor_politician: actor },
-      [bill(2), bill(1)],
-      12,
-    );
+    page(http, '/bills/', { limit: 100, offset: 0, sponsor_politician: actor }, [
+      ...Array.from({ length: 7 }, (_, i) => ({ ...bill(i + 3), introduced: '2026-02-02' })),
+      { ...bill(2), introduced: '2026-02-01' },
+      bill(1),
+      bill(10),
+      bill(11),
+      bill(12),
+    ]);
     json(http, '/bills/45-1/C-2/', bill(2, true));
     json(http, '/bills/45-1/C-1/', bill(1));
     page(
@@ -303,8 +425,8 @@ describe('canparl_get_member production contract', () => {
         status: 'available',
         offset: 7,
         limit: 2,
-        total: null,
-        nextOffset: 12,
+        total: 12,
+        nextOffset: 9,
         hasMore: true,
         failure: null,
         items: [
@@ -349,7 +471,7 @@ describe('canparl_get_member production contract', () => {
     'keeps truly empty activity distinct from unavailable at billsOffset %i and votesOffset %i',
     async (billsOffset, votesOffset, notice) => {
       json(http, actor, profile({ other_info: {}, image: null }));
-      page(http, '/bills/', { limit: 5, offset: billsOffset, sponsor_politician: actor }, []);
+      page(http, '/bills/', { limit: 100, offset: 0, sponsor_politician: actor }, []);
       page(http, '/votes/ballots/', { limit: 10, offset: votesOffset, politician: actor }, []);
       const data = parity(
         await call({ slug: 'river-example', billsOffset, votesOffset }),
@@ -359,7 +481,7 @@ describe('canparl_get_member production contract', () => {
         sponsoredBills: {
           status: 'available',
           items: [],
-          total: null,
+          total: 0,
           failure: null,
           nextOffset: null,
         },
@@ -372,11 +494,11 @@ describe('canparl_get_member production contract', () => {
     roster([rawPerson(110572)]);
     candidates([{ name: 'River Example', url: actor }]);
     json(http, actor, profile({ other_info: { parl_mp_id: ['110572'] }, image: null }));
-    page(http, '/bills/', { limit: 5, offset: 0, sponsor_politician: actor }, []);
+    page(http, '/bills/', { limit: 100, offset: 0, sponsor_politician: actor }, []);
     memberVotes('110572', realMemberVotes('110572-latest'));
     const data = parity(await call({ personId: '110572' }), getMemberTool);
     expect(data).toMatchObject({
-      sponsoredBills: { status: 'available', items: [], total: null },
+      sponsoredBills: { status: 'available', items: [], total: 0 },
       recentVotes: { status: 'available', total: 196, nextOffset: 10 },
       unavailable: [],
     });
@@ -386,7 +508,11 @@ describe('canparl_get_member production contract', () => {
     'discards a whole partially hydrated %s section while preserving the other',
     async (section) => {
       json(http, actor, profile({ other_info: {}, image: null }));
-      page(http, '/bills/', { limit: 2, offset: 3, sponsor_politician: actor }, [bill(1), bill(2)]);
+      page(http, '/bills/', { limit: 100, offset: 0, sponsor_politician: actor }, [
+        ...Array.from({ length: 3 }, (_, i) => ({ ...bill(i + 3), introduced: '2026-02-01' })),
+        bill(1),
+        bill(2),
+      ]);
       json(http, '/bills/45-1/C-1/', bill(1, true));
       json(http, '/bills/45-1/C-2/', section === 'bills' ? {} : bill(2, true));
       page(http, '/votes/ballots/', { limit: 2, offset: 4, politician: actor }, [
@@ -410,6 +536,7 @@ describe('canparl_get_member production contract', () => {
         items: [],
         offset: section === 'bills' ? 3 : 4,
         limit: 2,
+        total: null,
         nextOffset: null,
         hasMore: false,
         failure: {
@@ -443,7 +570,7 @@ describe('canparl_get_member production contract', () => {
     page(
       http,
       '/bills/',
-      { limit: 5, offset: 0, sponsor_politician: selected },
+      { limit: 100, offset: 0, sponsor_politician: selected },
       Array.from({ length: 5 }, (_, i) => bill(i + 1)),
     );
     for (let i = 1; i <= 5; i++) json(http, `/bills/45-1/C-${i}/`, bill(i, true));
@@ -472,15 +599,14 @@ describe('canparl_get_member production contract', () => {
       const billsPage = page(
         http,
         '/bills/',
-        { limit: 5, offset: 0, sponsor_politician: actor },
-        Array.from({ length: 5 }, (_, i) => bill(i + 1)),
-        5,
+        { limit: 100, offset: 0, sponsor_politician: actor },
+        Array.from({ length: 6 }, (_, i) => bill(i + 1)),
       );
       for (let i = 1; i <= 5; i++) json(http, `/bills/45-1/C-${i}/`, bill(i, true));
       memberVotes('110572', realMemberVotes('110572-latest'));
       const data = parity(await call({ slug: actor, sponsoredBills, recentVotes }), getMemberTool);
       expect(data).toMatchObject({
-        sponsoredBills: { status: 'available', limit: 5, nextOffset: 5, hasMore: true },
+        sponsoredBills: { status: 'available', limit: 5, total: 6, nextOffset: 5, hasMore: true },
         recentVotes: {
           status: 'available',
           limit: 100,
@@ -506,7 +632,7 @@ describe('canparl_get_member production contract', () => {
   it('clamps only the section over its cap and leaves the other unannounced', async () => {
     json(http, actor, profile({ image: null, other_info: { parl_mp_id: ['2897'] } }));
     roster([rawPerson(2897)]);
-    page(http, '/bills/', { limit: 2, offset: 0, sponsor_politician: actor }, [bill(1)]);
+    page(http, '/bills/', { limit: 100, offset: 0, sponsor_politician: actor }, [bill(1)]);
     json(http, '/bills/45-1/C-1/', bill(1, true));
     memberVotes('2897', realMemberVotes('2897-45-1'));
     const data = parity(
@@ -525,9 +651,8 @@ describe('canparl_get_member production contract', () => {
     const billsPage = page(
       http,
       '/bills/',
-      { limit: 5, offset: 0, sponsor_politician: actor },
-      Array.from({ length: 5 }, (_, i) => bill(i + 1)),
-      5,
+      { limit: 100, offset: 0, sponsor_politician: actor },
+      Array.from({ length: 6 }, (_, i) => bill(i + 1)),
     );
     for (let i = 1; i <= 5; i++) json(http, `/bills/45-1/C-${i}/`, bill(i, true));
     const ballotsPage = page(
@@ -672,7 +797,7 @@ describe('canparl_get_member production contract', () => {
       actor,
       profile({ other_info: {}, memberships: [], image: null, links: [], gender: null }),
     );
-    page(http, '/bills/', { limit: 1, offset: 0, sponsor_politician: actor }, [bill(1)]);
+    page(http, '/bills/', { limit: 100, offset: 0, sponsor_politician: actor }, [bill(1)]);
     json(http, '/bills/45-1/C-1/', { ...bill(1), name: {} });
     page(http, '/votes/ballots/', { limit: 1, offset: 0, politician: actor }, [
       { ...ballot(1), ballot: 'No' },
@@ -978,12 +1103,10 @@ describe('canparl_get_member production contract', () => {
   });
   it('expires optional work at 45 seconds, discards partial hydration, and never starts later ballots', async () => {
     json(http, actor, profile({ other_info: {}, image: null }));
-    page(
-      http,
-      '/bills/',
-      { limit: 5, offset: 7, sponsor_politician: actor },
-      Array.from({ length: 5 }, (_, i) => bill(i + 1)),
-    );
+    page(http, '/bills/', { limit: 100, offset: 0, sponsor_politician: actor }, [
+      ...Array.from({ length: 7 }, (_, i) => ({ ...bill(i + 6), introduced: '2026-02-01' })),
+      ...Array.from({ length: 5 }, (_, i) => bill(i + 1)),
+    ]);
     let aborted = false;
     for (let i = 1; i <= 5; i++)
       http.route({
@@ -1037,12 +1160,10 @@ describe('canparl_get_member production contract', () => {
         return Response.json(profile({ other_info: {}, image: null }));
       },
     });
-    page(
-      http,
-      '/bills/',
-      { limit: 5, offset: 7, sponsor_politician: actor },
-      Array.from({ length: 5 }, (_, i) => bill(i + 1)),
-    );
+    page(http, '/bills/', { limit: 100, offset: 0, sponsor_politician: actor }, [
+      ...Array.from({ length: 7 }, (_, i) => ({ ...bill(i + 6), introduced: '2026-02-01' })),
+      ...Array.from({ length: 5 }, (_, i) => bill(i + 1)),
+    ]);
     for (let i = 1; i <= 5; i++)
       http.route({
         match: `${origin}/bills/45-1/C-${i}/`,
@@ -1099,7 +1220,7 @@ describe('canparl_get_member production contract', () => {
         http.calls.map((c) => c.request.url).filter((url) => !url.includes('competitor-'));
       expect(ownUrls()).toEqual([
         `${origin}${actor}`,
-        `${origin}/bills/?limit=5&offset=7&sponsor_politician=%2Fpoliticians%2Friver-example%2F`,
+        `${origin}/bills/?limit=100&offset=0&sponsor_politician=%2Fpoliticians%2Friver-example%2F`,
         `${origin}/bills/45-1/C-1/`,
         `${origin}/bills/45-1/C-2/`,
       ]);
@@ -1191,7 +1312,7 @@ describe('canparl_get_member production contract', () => {
       page(
         http,
         '/bills/',
-        { limit: 5, offset: 0, sponsor_politician: actor },
+        { limit: 100, offset: 0, sponsor_politician: actor },
         Array.from({ length: 5 }, (_, i) => bill(i + 1)),
       );
       for (let i = 1; i <= 5; i++) json(http, `/bills/45-1/C-${i}/`, bill(i, true));
@@ -1233,7 +1354,7 @@ describe('canparl_get_member production contract', () => {
         namePage,
         `${origin}${actor}`,
         memberVotesUrl('2897'),
-        `${origin}/bills/?limit=5&offset=0&sponsor_politician=%2Fpoliticians%2Friver-example%2F`,
+        `${origin}/bills/?limit=100&offset=0&sponsor_politician=%2Fpoliticians%2Friver-example%2F`,
         ...Array.from({ length: 5 }, (_, i) => `${origin}/bills/45-1/C-${i + 1}/`),
       ]);
     });
@@ -1437,11 +1558,12 @@ describe('canparl_get_member production contract', () => {
         );
       },
     );
-    it('types total as a count on ballots and as always null on sponsored bills', () => {
+    it('types both activity totals as a nonnegative count or null', () => {
       const { recentVotes, sponsoredBills } = getMemberTool.output.shape;
       expect(recentVotes.shape.total.safeParse(196).success).toBe(true);
       expect(recentVotes.shape.total.safeParse(null).success).toBe(true);
-      expect(sponsoredBills.shape.total.safeParse(5).success).toBe(false);
+      expect(sponsoredBills.shape.total.safeParse(5).success).toBe(true);
+      expect(sponsoredBills.shape.total.safeParse(-1).success).toBe(false);
       expect(sponsoredBills.shape.total.safeParse(null).success).toBe(true);
     });
     it('returns an available empty section and a null session for an empty feed', async () => {
@@ -1594,7 +1716,7 @@ describe('canparl_get_member production contract', () => {
       roster([rawPerson(2897)]);
       candidates([{ name: 'River Example', url: actor }]);
       json(http, actor, profile({ other_info: { parl_mp_id: ['2897'] }, image: null }));
-      page(http, '/bills/', { limit: 1, offset: 0, sponsor_politician: actor }, [bill(1)]);
+      page(http, '/bills/', { limit: 100, offset: 0, sponsor_politician: actor }, [bill(1)]);
       json(http, '/bills/45-1/C-1/', bill(1, true));
       memberVotes('2897', realMemberVotes('2897-45-1').replace('<PersonId>2897', '<PersonId>2898'));
       const data = parity(await call({ personId: '2897', sponsoredBills: 1 }), getMemberTool);
