@@ -1,6 +1,6 @@
 # canada-parliament-mcp-server - Directory Structure
 
-Generated on: 2026-12-03 23:02:40
+Generated on: 2026-12-07 16:22:39
 
 ```text
 canada-parliament-mcp-server/
@@ -149,6 +149,7 @@ canada-parliament-mcp-server/
 │   │   ├── normalization.ts
 │   │   ├── reference-catalog.ts
 │   │   ├── request-context.ts
+│   │   ├── retained-bytes.ts
 │   │   ├── schemas.ts
 │   │   └── xml-entities.ts
 │   ├── mcp-server/
@@ -219,10 +220,20 @@ canada-parliament-mcp-server/
 │   │   │   │   ├── viewer-S-2-first-reading.html
 │   │   │   │   └── viewer-S-2-premiere-lecture.html
 │   │   │   ├── bill-text.ts
-│   │   │   └── harness.ts
+│   │   │   ├── harness.ts
+│   │   │   └── mixed-content.ts
 │   │   ├── integration/
 │   │   │   └── upstream-preload.ts
 │   │   ├── member-tools/
+│   │   │   ├── crosswalk/
+│   │   │   │   ├── profiles/
+│   │   │   │   │   ├── amanpreet-gill.json
+│   │   │   │   │   ├── jessica-fancy-landry.json
+│   │   │   │   │   ├── michelle-rempel.json
+│   │   │   │   │   └── viviane-lapointe.json
+│   │   │   │   ├── current-politicians.json
+│   │   │   │   ├── family-gill.json
+│   │   │   │   └── roster.xml
 │   │   │   ├── member-votes/
 │   │   │   │   ├── 110572-latest.xml
 │   │   │   │   ├── 1463-38-1.xml
@@ -230,6 +241,7 @@ canada-parliament-mcp-server/
 │   │   │   │   ├── 2897-45-1.xml
 │   │   │   │   ├── 35933-latest.xml
 │   │   │   │   ├── 88721-45-1.xml
+│   │   │   │   ├── 89139-44-1.xml
 │   │   │   │   └── empty.xml
 │   │   │   ├── postal/
 │   │   │   │   ├── k0a1l0.xml
@@ -244,12 +256,18 @@ canada-parliament-mcp-server/
 │   │   │   │   ├── p41.xml
 │   │   │   │   ├── p45.xml
 │   │   │   │   └── picker.html
+│   │   │   ├── crosswalk.ts
 │   │   │   ├── harness.ts
 │   │   │   └── lawrence-cannon.json
 │   │   ├── speech-tools/
 │   │   │   ├── hansard-rows.json
 │   │   │   └── harness.ts
 │   │   ├── vote-tools/
+│   │   │   ├── participants/
+│   │   │   │   ├── 44-1-321.xml
+│   │   │   │   └── 44-1-323.xml
+│   │   │   ├── sessions/
+│   │   │   │   └── 44-1.xml
 │   │   │   └── harness.ts
 │   │   ├── cpu-timing.test.ts
 │   │   ├── cpu-timing.ts

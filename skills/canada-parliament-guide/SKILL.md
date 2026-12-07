@@ -4,7 +4,7 @@ description: Use canparl_* tools to trace a Canadian federal bill through its ve
 license: Apache-2.0
 metadata:
   author: "cyanheads"
-  version: "1.3"
+  version: "1.4"
 ---
 
 ## Scope
@@ -26,6 +26,7 @@ For a name-only miss on the current roster, check the notice for nearby names an
 - Before researching an older bill, resolve its session with canparl_list_reference and inspect the relevant source coverage. A missing field in basic bill coverage is not evidence that the event never occurred.
 - Before reporting how an MP voted on a bill, inspect the selected division's subject and its relationship to the bill. Identify the motion or stage in the answer; do not treat every division attached to a bill as its final passage vote.
 - Before quoting a bill's wording, check the version read: the publication's type, stage, and stageDate. A provision in the first-reading text may not survive to the version that passed or received Royal Assent.
+- Before dating a reading or royal assent, or counting days between stages, use the `OttawaDate` fields (`royalAssentOttawaDate`, `milestones.<reading>OttawaDate`), not the date part of the UTC instant, which falls on the next day for an evening Ottawa time.
 - Before stating that a bill became law, inspect its dossier's status, royal-assent information, and statute citation. An agreed House division alone does not establish enactment.
 - Before interpreting missing member activity, inspect the section's status. Unavailable or unrequested activity cannot support an empty-history conclusion.
 - Use speakerRulings and bibliographicNotices to find indexed debates and publications. The collections describe what LEGISinfo indexed. An empty collection cannot establish that no ruling occurred or no work was published.
@@ -37,7 +38,7 @@ For a name-only miss on the current roster, check the notice for nearby names an
 
 Resolve the intended session, find the bill, and retain its complete identity. Read canparl_get_bill; if it returns an outline, retrieve the sections needed for the question before describing the bill's progress. Use its divisions or canparl_search_votes to discover candidate House votes, then inspect the relevant division with canparl_get_vote.
 
-Resolve the MP independently and filter that division's ballots using the official personId. The filtered ballot page answers the individual question; the division's tally and party totals describe the full vote. If no recorded ballot appears, report that absence without inventing a reason for nonparticipation.
+Resolve the MP independently and filter that division's ballots using the official personId. The filtered ballot page answers the individual question; the division's tally and party totals describe the full vote. If no recorded ballot appears, report that absence without inventing a reason for nonparticipation. A member who voted while paired reads Yea or Nay with paired (canparl_get_vote) or officialPaired (canparl_get_member) true, and appears under ballot Paired; such members count in both a division's yea or nay and its paired, so do not add yea, nay, and paired to reach a total.
 
 For a member-centred question spanning several divisions, canparl_get_member's official ballot activity can be scoped to a session and bill. Official ballots page up to 100 per call, and recentVotes.total is the exact count of the session's ballots after the bill filter, so one call sizes a session's record. Each ballot carries its division's yeas, nays, and paired tallies, which tell a unanimous division from a split one without a canparl_get_vote call per row. Follow nextOffset until hasMore is false before summarizing. A member without one official personId reads OpenParliament ballots instead: 10 per call, with no total and no division type. Inspect each returned division's subject before grouping the ballots into a claim about legislative support.
 
@@ -48,6 +49,8 @@ Bill numbers restart every session, and a bill that dies on the Order Paper usua
 ### Read a bill's text
 
 canparl_get_bill_text reads one version as plain text. Take publicationId from canparl_get_bill publications; omitted, it reads the last-listed (furthest-stage) version, so pass an earlier publicationId to read the bill as introduced. Text over 24,000 bytes returns an outline with segment counts and the outermost headings, each with its body offset, count, and characters. Re-call with segment body and a heading's offset to read that part, and follow pagination.nextOffset; introduction, headings, and schedules are separate segments.
+
+To find the provisions that mention a phrase, such as a cross-referenced Act, call with segment body and contains. It matches each section's marginalNote, text, and explanatoryNotes in the selected language, never its label or heading path, and offset, limit, and nextOffset then count matching sections. Each returned row's offset is its place in the whole body: pass it to an unfiltered segment body call to read the neighbouring sections.
 
 Sections are never split, and one section can be very large: a single section of 45-1 C-15 is 129,702 characters, so limit 1 alone returns about 271 KB. Use a heading's characters to size a page before reading a large part, and request a small limit for it. Explanatory notes sit in explanatoryNotes, apart from the enacted text; never quote them as law. Many versions before 42-1 are published only as a PDF and have no text here: the call fails as bill_text_unavailable, so read the version on its publications url and do not conclude that the bill lacked a provision.
 
@@ -69,6 +72,6 @@ Speeches come back in English by default. Set language to fr to read and search 
 
 ### Investigate a former MP
 
-When the Parliament is known (36th onward), use canparl_search_members with parliament: it searches that Parliament's official roster for everyone who sat in it, with official personIds, ridings, caucus, and membership dates. A roster row carries one caucus per member, the last held in that Parliament, so it does not show a mid-term switch or the caucuses at a given division; read those from canparl_get_vote byParty. Otherwise use historical mode (includeFormer) for name discovery. Then inspect the returned member profile and dated memberships. A former member's personId opens a canparl_get_member profile carrying their latest Parliament's caucus and riding. Historical name results are sparse: unknown caucus or riding values do not exclude a candidate. Continue into the profile's available activity or a specific historical division; do not reconstruct past affiliation from today's roster.
+When the Parliament is known (36th onward), use canparl_search_members with parliament: it searches that Parliament's official roster for everyone who sat in it, with official personIds, ridings, caucus, and membership dates. A roster row carries one caucus per member, the last held in that Parliament, so it does not show a mid-term switch or the caucuses at a given division; read those from canparl_get_vote byParty. Otherwise use historical mode (includeFormer) for name discovery. Then inspect the returned member profile and dated memberships. A former member's personId opens a canparl_get_member profile carrying their latest Parliament's caucus and riding. Historical name results are sparse: unknown caucus or riding values do not exclude a candidate. An empty includeFormer page is not evidence that the person is absent: that name match is exact and case- and accent-sensitive, so retry with the recorded capitals and accents, or use parliament for a substring search. Continue into the profile's available activity or a specific historical division; do not reconstruct past affiliation from today's roster.
 
 For bill sponsorship history, page sponsoredBills newest first by introduced date, with undated bills last. Use its exact index total when the section is available.
