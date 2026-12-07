@@ -10,12 +10,14 @@ import {
   clampCount,
   type InputFormat,
   normalizeBillCode,
+  textMatcher,
 } from '@/domain/normalization.js';
 import { createRequestContext } from '@/domain/request-context.js';
 import {
   BilingualTextSchema,
   COUNT_CEILING,
   JsonRecordSchema,
+  OptionalStringSchema,
   optionalFormat,
   requiredFormat,
   SessionInputSchema,
@@ -23,6 +25,7 @@ import {
 } from '@/domain/schemas.js';
 import { getLegisinfoService } from '@/services/legisinfo/index.js';
 import { BILL_TEXT_TIMEOUT_HINT } from '@/services/legisinfo/legisinfo-service.js';
+import type { BillTextSection } from '@/services/legisinfo/types.js';
 import {
   formatResult,
   measuredTrailer,
@@ -53,6 +56,19 @@ const explanatoryNotes = () =>
   text().describe(
     'Explanatory notes on existing text, never enacted text, kept apart from the text; or null.',
   );
+/**
+ * Body sections whose marginal note, text, or explanatory notes contain `query`, as
+ * {@link textMatcher} compares them.
+ */
+export function sectionsContaining(
+  sections: readonly BillTextSection[],
+  query: string,
+): BillTextSection[] {
+  const matches = textMatcher(query);
+  return sections.filter((section) =>
+    [section.marginalNote, section.text, section.explanatoryNotes].some(matches),
+  );
+}
 const HeadingSchema = z
   .object({
     index: z
@@ -97,7 +113,9 @@ const OutputSchema = z.object({
     .number()
     .int()
     .optional()
-    .describe('Records in the selected headings, body, or schedules segment; paged segments only.'),
+    .describe(
+      'Records in the selected headings, body, or schedules segment, or the body sections matching contains; paged segments only.',
+    ),
   kind: z
     .enum(['outline', 'segment'])
     .optional()
@@ -165,6 +183,13 @@ const OutputSchema = z.object({
     .array(
       z
         .object({
+          offset: z
+            .number()
+            .int()
+            .nonnegative()
+            .describe(
+              'Zero-based position in the whole body, with or without contains; pass it as offset with segment body to read from this section.',
+            ),
           label: text().describe('Section label, such as 224, or null.'),
           marginalNote: text().describe('Marginal note, or null.'),
           headings: z
@@ -179,7 +204,7 @@ const OutputSchema = z.object({
         .describe('One top-level body section, never split.'),
     )
     .optional()
-    .describe('Top-level body sections in document order.'),
+    .describe('Top-level body sections in document order; with contains, only those matching.'),
   schedules: z
     .array(
       z
@@ -201,19 +226,32 @@ const OutputSchema = z.object({
   pagination: z
     .object({
       segment: z.enum(['headings', 'body', 'schedules']).describe('Selected segment.'),
-      offset: z.number().int().describe('Requested zero-based record offset.'),
+      offset: z
+        .number()
+        .int()
+        .describe(
+          'Requested zero-based record offset; with contains, among the matching sections.',
+        ),
       limit: z.number().int().describe('Effective maximum page size after the per-call cap.'),
-      total: z.number().int().describe('Records in the segment.'),
+      total: z
+        .number()
+        .int()
+        .describe('Records in the segment, or body sections matching contains.'),
       nextOffset: z
         .number()
         .int()
         .nullable()
-        .describe('Offset of the next page, or null when the segment is complete.'),
+        .describe(
+          'Offset of the next page, or null when the segment is complete; with contains, when its matching sections are.',
+        ),
     })
     .strict()
     .optional()
     .describe('Whole-record continuation of a headings, body, or schedules page.'),
-  disclosure: z.string().optional().describe('Outline, empty-segment, or past-end guidance.'),
+  disclosure: z
+    .string()
+    .optional()
+    .describe('Outline, empty-segment, no-match, or past-end guidance.'),
   provenance: z
     .array(SourceSchema)
     .describe('Original retrieval metadata for every source request.'),
@@ -228,16 +266,20 @@ const enrichment = {
         .int()
         .describe('Publication read: the requested one, or the last-listed by default.'),
       language: z.enum(['en', 'fr']).describe('Text language read.'),
+      contains: z
+        .string()
+        .nullable()
+        .describe('Trimmed local literal text filter applied to body sections, or null.'),
     })
     .strict()
-    .describe('Normalized requested bill version.'),
+    .describe('Normalized requested bill version and body text filter.'),
   notice: z.string().optional().describe('Limit clamp guidance when applicable.'),
 };
 
 /** Read one bill version's official text without splitting a section. */
 export const getBillTextTool = tool('canparl_get_bill_text', {
   description:
-    'Read one version of a House or Senate bill as plain text from its official XML: the introduction (recommendation, summary, preamble, enacting clause), headings, numbered body sections, and schedules. Omitted publicationId reads the last-listed version in canparl_get_bill publications; omitted session means the verified current official session. Text over 24000 bytes returns an outline of segment counts and the outermost headings, each with its body offset and count; re-call with one segment and follow pagination.nextOffset. Sections are never split. A version exported only as a PDF, as in many older sessions, has no text here.',
+    'Read one version of a House or Senate bill as plain text from its official XML: the introduction (recommendation, summary, preamble, enacting clause), headings, numbered body sections, and schedules. Omitted publicationId reads the last-listed version in canparl_get_bill publications; omitted session means the verified current official session. Text over 24000 bytes returns an outline of segment counts and the outermost headings, each with its body offset and count; re-call with one segment and follow pagination.nextOffset. Sections are never split. With segment body, contains keeps only the sections whose text, marginal note, or explanatory notes include a phrase; the offset on each row still gives its place in the whole body. A version exported only as a PDF, as in many older sessions, has no text here.',
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
   input: z.object({
     session: SessionInputSchema,
@@ -259,13 +301,16 @@ export const getBillTextTool = tool('canparl_get_bill_text', {
     segment: optionalFormat(SEGMENT_FORMAT).describe(
       `One segment: ${SEGMENTS.join(', ')}. Omit for the whole text, or its outline above the 24000-byte threshold.`,
     ),
+    contains: OptionalStringSchema.describe(
+      'Segment body only: keep the sections whose marginalNote, text, or explanatoryNotes in the selected language contain this literal text, never a label or heading path; matching ignores case, accents, dash and quote styles, and repeated whitespace. offset, limit, and pagination then count matching sections.',
+    ),
     offset: z
       .number()
       .int()
       .min(0)
       .optional()
       .describe(
-        "Zero-based whole-record offset in segment headings, body, or schedules, default 0; a heading's offset is the body offset of its first section.",
+        "Zero-based whole-record offset in segment headings, body, or schedules, default 0; a heading's offset is the body offset of its first section. With contains, it counts matching sections.",
       ),
     limit: z
       .number()
@@ -293,9 +338,9 @@ export const getBillTextTool = tool('canparl_get_bill_text', {
       reason: 'invalid_text_segment',
       code: JsonRpcErrorCode.ValidationError,
       severity: 'notice',
-      when: 'offset or limit supplied without segment headings, body, or schedules.',
+      when: 'offset or limit supplied without segment headings, body, or schedules, or contains without segment body.',
       recovery:
-        'Remove offset and limit, or add segment headings, body, or schedules to page that segment.',
+        'Remove offset and limit, or add segment headings, body, or schedules to page that segment; send contains only with segment body.',
       retryable: false,
     },
     {
@@ -352,6 +397,15 @@ export const getBillTextTool = tool('canparl_get_bill_text', {
       const paged = segment === undefined || segment === 'introduction' ? undefined : segment;
       if (!paged && (input.offset !== undefined || input.limit !== undefined))
         throw ctx.fail('invalid_text_segment');
+      if (input.contains !== undefined && segment !== 'body')
+        throw ctx.fail(
+          'invalid_text_segment',
+          'contains: Expected segment body; contains filters body sections only.',
+          {
+            field: 'contains',
+            recovery: { hint: 'Send contains with segment body, or remove contains.' },
+          },
+        );
       const limit = clampCount('limit', input.limit ?? DEFAULT_LIMIT[paged ?? 'body'], PAGE_CAP);
       const billCode = normalizeBillCode(input.billCode);
       const service = getLegisinfoService();
@@ -378,7 +432,13 @@ export const getBillTextTool = tool('canparl_get_bill_text', {
         );
       const read = await service.getBillText(session, billCode, chosen.id, input.language, request);
       const enrichment = {
-        appliedFilters: { session, billCode, publicationId: chosen.id, language: input.language },
+        appliedFilters: {
+          session,
+          billCode,
+          publicationId: chosen.id,
+          language: input.language,
+          contains: input.contains ?? null,
+        },
         ...(limit.notice ? { notice: limit.notice } : {}),
       };
       ctx.enrich(enrichment);
@@ -426,15 +486,20 @@ export const getBillTextTool = tool('canparl_get_bill_text', {
       }
       if (!paged)
         return { kind: 'segment' as const, ...head, introduction: data.introduction, provenance };
-      const records = data[paged];
+      // contains is rejected above for any segment but body.
+      const records =
+        input.contains === undefined ? data[paged] : sectionsContaining(data.body, input.contains);
+      const recordNames = `${RECORD_NAMES[paged]}${input.contains === undefined ? '' : ' matching contains'}`;
       const offset = input.offset ?? 0;
       const end = Math.min(records.length, offset + limit.value);
       const disclosure =
-        records.length === 0
+        data[paged].length === 0
           ? `This version has no ${RECORD_NAMES[paged]}.`
-          : offset >= records.length
-            ? `Offset ${offset} is past the end of the ${records.length} ${RECORD_NAMES[paged]}; re-call with an offset below ${records.length}.`
-            : undefined;
+          : records.length === 0
+            ? `No ${RECORD_NAMES[paged]} of this version match contains; re-call without contains to page all ${data[paged].length} ${RECORD_NAMES[paged]}.`
+            : offset >= records.length
+              ? `Offset ${offset} is past the end of the ${records.length} ${recordNames}; re-call with an offset below ${records.length}.`
+              : undefined;
       return {
         totalCount: records.length,
         kind: 'segment' as const,

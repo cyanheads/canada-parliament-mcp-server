@@ -6,8 +6,12 @@
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getBillTextTool } from '@/mcp-server/tools/definitions/get-bill-text.tool.js';
+import {
+  getBillTextTool,
+  sectionsContaining,
+} from '@/mcp-server/tools/definitions/get-bill-text.tool.js';
 import { parseBillText } from '@/services/legisinfo/bill-text.js';
+import type { BillTextSection } from '@/services/legisinfo/types.js';
 import {
   billTextFixture,
   capturedRedirects,
@@ -29,6 +33,7 @@ import {
   teardown,
   wireBytes,
 } from '../fixtures/bill-tools/harness.js';
+import { expectLinearCpu } from '../fixtures/cpu-timing.js';
 import { assertArgumentRejection } from '../fixtures/filter-rejection.js';
 
 const ORIGIN = 'https://www.parl.ca';
@@ -61,9 +66,25 @@ const C15 = parseBillText(billTextFixture('C-15_1_E.xml'), {
   language: 'en',
 });
 const c15 = { session: '45-1', billCode: 'C-15', publicationId: 13752361 };
+/** Independent parses of the S-2 first-reading fixtures, the oracle for filtered pages. */
+const S2 = {
+  en: parseBillText(billTextFixture('S-2_1_E.xml'), {
+    session: '45-1',
+    billCode: 'S-2',
+    language: 'en',
+  }),
+  fr: parseBillText(billTextFixture('S-2_1_F.xml'), {
+    session: '45-1',
+    billCode: 'S-2',
+    language: 'fr',
+  }),
+};
+/** Body offsets of the 14 C-15 sections whose marginal note reads Order in council. */
+const ORDER_IN_COUNCIL = [193, 198, 215, 285, 331, 335, 351, 387, 397, 455, 458, 461, 569, 605];
 const RECOVERY = {
   segment:
-    'Remove offset and limit, or add segment headings, body, or schedules to page that segment.',
+    'Remove offset and limit, or add segment headings, body, or schedules to page that segment; send contains only with segment body.',
+  contains: 'Send contains with segment body, or remove contains.',
   publication:
     'Retry with a publication ID listed in allowed, or omit publicationId to read the last-listed version.',
   unavailable:
@@ -267,8 +288,10 @@ describe('canparl_get_bill_text production contract', () => {
         billCode: 'C-202',
         publicationId: 13577949,
         language: 'en',
+        contains: null,
       },
     });
+    expect(text.body?.[0]?.offset).toBe(0);
     expect(reply.structuredContent).not.toHaveProperty('notice');
     expect(urls()).toEqual([
       picker,
@@ -284,6 +307,18 @@ describe('canparl_get_bill_text production contract', () => {
       [capturedXml.c202En, false],
     ]);
     expect(wireBytes(reply)).toBeLessThanOrEqual(24_000);
+  });
+
+  it('dates an evening royal assent in bill by its Ottawa day, the day the assented-to XML prints', async () => {
+    routeC202({ ReceivedRoyalAssentDateTime: '2025-06-26T20:00:00' });
+    const reply = await call({ session: '45-1', billCode: 'C-202' });
+    const text = check(reply);
+    expect(text.bill).toMatchObject({
+      royalAssentDate: '2025-06-27T00:00:00Z',
+      royalAssentOttawaDate: '2025-06-26',
+    });
+    expect(text.publication.stageDate).toBe(text.bill.royalAssentOttawaDate);
+    expect(bodyText(reply)).toContain('royalAssentOttawaDate: 2025-06-26');
   });
 
   it('serves a repeat call for the same publication and language without a viewer or XML request', async () => {
@@ -471,6 +506,7 @@ describe('canparl_get_bill_text production contract', () => {
     const page = check(await call({ ...c15, segment: 'body', offset: 223, limit: 1 }));
     expect(page.body).toEqual([C15.body[223]]);
     expect(page.body?.[0]).toMatchObject({
+      offset: 223,
       label: '224',
       marginalNote: 'Enactment of Act',
       headings: [
@@ -589,6 +625,179 @@ describe('canparl_get_bill_text production contract', () => {
     expect(bodyText(reply)).toContain('Item | Province | Instrument');
   });
 
+  it('keeps the S-2 body sections whose text, marginal note, or explanatory notes contain the phrase', async () => {
+    routeS2();
+    const input = { session: '45-1', billCode: 'S-2', publicationId: 13542656, segment: 'body' };
+    const notes = await call({ ...input, contains: 'Existing text' });
+    const page = check(notes);
+    expect(page).toMatchObject({
+      kind: 'segment',
+      totalCount: 3,
+      pagination: { segment: 'body', offset: 0, limit: 5, total: 3, nextOffset: null },
+    });
+    expect(page).not.toHaveProperty('disclosure');
+    // Only their explanatory notes hold the phrase; each row keeps its place in the whole body.
+    expect(page.body).toEqual([S2.en.body[0], S2.en.body[1], S2.en.body[5]]);
+    expect(page.body?.map(({ offset, label }) => [offset, label])).toEqual([
+      [0, '1'],
+      [1, '2'],
+      [5, '6'],
+    ]);
+    expect(page.body?.some(({ text }) => text?.includes('Existing text'))).toBe(false);
+    expect(notes.structuredContent).toMatchObject({
+      appliedFilters: { contains: 'Existing text', language: 'en' },
+    });
+    expect(bodyText(notes)).toContain('Clause 6: Existing text of the heading and section 51:');
+    const margin = check(await call({ ...input, contains: '4TH supp.' }));
+    expect(margin.body).toEqual([S2.en.body[1]]);
+    expect(margin.body?.[0]?.marginalNote).toBe('R.S., c. 48 (4th Supp.), s. 1');
+    const text = check(await call({ ...input, contains: 'Registrar' }));
+    expect(text.body).toEqual([S2.en.body[2]]);
+    expect(text.body?.[0]).toMatchObject({ offset: 2, marginalNote: null });
+    expect(text.body?.[0]?.explanatoryNotes?.toLowerCase()).not.toContain('registrar');
+  });
+
+  it('matches the selected language, so French Loi sur les Indiens finds the English Indian Act sections', async () => {
+    routeS2();
+    const english = check(
+      await call({
+        session: '45-1',
+        billCode: 'S-2',
+        publicationId: 13542656,
+        segment: 'body',
+        contains: 'Indian Act',
+        limit: 20,
+      }),
+    );
+    routeS2('fr');
+    const input = {
+      session: '45-1',
+      billCode: 'S-2',
+      publicationId: 13542656,
+      language: 'fr',
+      segment: 'body',
+      limit: 20,
+    };
+    const french = check(await call({ ...input, contains: 'LOI SUR LES INDIENS' }));
+    const offsets = [0, 4, 7, 8, 9, 10];
+    expect(english.body?.map(({ offset }) => offset)).toEqual(offsets);
+    expect(french.body?.map(({ offset }) => offset)).toEqual(offsets);
+    expect(french.body).toEqual(offsets.map((offset) => S2.fr.body[offset]));
+    // Accents fold: definition matches définition.
+    const folded = check(await call({ ...input, contains: 'definition' }));
+    expect(folded.body?.map(({ offset }) => offset)).toEqual([0, 1]);
+    expect(folded.body?.[0]?.text).toContain('La définition de Indien mentalement incapable');
+  });
+
+  it('pages the 14 C-15 Order in council sections by match, nextOffset rebuilding them, and clamps a limit above 100', async () => {
+    routeC15();
+    const filter = { ...c15, segment: 'body', contains: '  ORDER   in council ' };
+    const rebuilt: unknown[] = [];
+    const sizes: number[] = [];
+    const next: (number | null)[] = [];
+    let offset: number | null = 0;
+    while (offset !== null) {
+      const reply = await call({ ...filter, offset });
+      const page = check(reply);
+      expect(page).toMatchObject({
+        totalCount: 14,
+        pagination: { segment: 'body', offset, limit: 5, total: 14 },
+      });
+      // Trimmed, never folded.
+      expect(reply.structuredContent).toMatchObject({
+        appliedFilters: { contains: 'ORDER   in council' },
+      });
+      sizes.push(page.body?.length ?? 0);
+      rebuilt.push(...(page.body ?? []));
+      offset = page.pagination?.nextOffset ?? null;
+      next.push(offset);
+    }
+    expect(sizes).toEqual([5, 5, 4]);
+    expect(next).toEqual([5, 10, null]);
+    expect(rebuilt).toEqual(ORDER_IN_COUNCIL.map((offset) => C15.body[offset]));
+    const clamped = await call({ ...filter, limit: 500 });
+    expect(check(clamped)).toMatchObject({
+      pagination: { offset: 0, limit: 100, total: 14, nextOffset: null },
+    });
+    expect(check(clamped).body?.map(({ offset }) => offset)).toEqual(ORDER_IN_COUNCIL);
+    expect(clamped.structuredContent).toMatchObject({
+      notice: 'limit 500 exceeds the per-call maximum of 100; returned up to 100.',
+    });
+    const past = await call({ ...filter, offset: 14 });
+    expect(check(past)).toMatchObject({
+      totalCount: 14,
+      body: [],
+      pagination: { offset: 14, limit: 5, total: 14, nextOffset: null },
+      disclosure:
+        'Offset 14 is past the end of the 14 body sections matching contains; re-call with an offset below 14.',
+    });
+    expect(bodyText(past)).toContain('past the end of the 14 body sections matching contains');
+  });
+
+  it.each([
+    ['a section label', '224'],
+    ['a heading path', 'Stablecoin'],
+    ['no section', 'no such phrase'],
+  ])(
+    'returns an empty page with a disclosure when only %s holds the phrase',
+    async (_where, contains) => {
+      routeC15();
+      const reply = await call({ ...c15, segment: 'body', contains, offset: 3 });
+      const page = check(reply);
+      expect(page).toMatchObject({
+        kind: 'segment',
+        totalCount: 0,
+        body: [],
+        pagination: { segment: 'body', offset: 3, limit: 5, total: 0, nextOffset: null },
+        disclosure:
+          'No body sections of this version match contains; re-call without contains to page all 606 body sections.',
+      });
+      expect(bodyText(reply)).toContain('No body sections of this version match contains');
+    },
+  );
+
+  it('keeps the empty-body disclosure when a bill has no body sections to filter', async () => {
+    const href = '/Content/Bills/451/Government/C-950/C-950_1/C-950_E.xml';
+    routeBill('C-950', [firstReading(950_001)]);
+    routeViewer(950_001, '/documentviewer/en/45-1/bill/C-950/first-reading', pageLinking(href));
+    routeXml(`${ORIGIN}${href}`, syntheticXml('C-950', ''));
+    const page = check(
+      await call({ session: '45-1', billCode: 'C-950', segment: 'body', contains: 'Act' }),
+    );
+    expect(page).toMatchObject({
+      totalCount: 0,
+      body: [],
+      disclosure: 'This version has no body sections.',
+    });
+  });
+
+  it('reads the text once for filtered and unfiltered pages, adding no request', async () => {
+    routeC15();
+    const filtered = check(await call({ ...c15, segment: 'body', contains: 'Order in council' }));
+    const reads = urls();
+    expect(reads).toEqual([
+      picker,
+      detail('C-15'),
+      viewer(13752361),
+      `${ORIGIN}/documentviewer/en/45-1/bill/C-15/first-reading`,
+      `${ORIGIN}${C15_EXPORT}`,
+    ]);
+    const unfiltered = check(await call({ ...c15, segment: 'body', offset: 193, limit: 1 }));
+    expect(urls()).toEqual(reads);
+    expect(unfiltered.body).toEqual(filtered.body?.slice(0, 1));
+    expect(unfiltered).not.toHaveProperty('disclosure');
+  });
+
+  it('treats a blank contains as unset on every segment', async () => {
+    routeC15();
+    const headings = await call({ ...c15, segment: 'headings', contains: '  ' });
+    expect(check(headings).pagination).toMatchObject({ segment: 'headings', total: 196 });
+    expect(headings.structuredContent).toMatchObject({ appliedFilters: { contains: null } });
+    const body = check(await call({ ...c15, segment: 'body', contains: '', limit: 100 }));
+    expect(body.pagination).toMatchObject({ total: 606, nextOffset: 100 });
+    expect(body.body?.map(({ offset }) => offset)).toEqual([...Array(100).keys()]);
+  });
+
   it('treats a blank segment as unset and trims a padded one', async () => {
     routeC202();
     expect(check(await call({ session: '45-1', billCode: 'C-202', segment: '  ' })).kind).toBe(
@@ -671,6 +880,40 @@ describe('canparl_get_bill_text production contract', () => {
     assertError(result, 'invalid_text_segment', JsonRpcErrorCode.ValidationError, RECOVERY.segment);
     expect(http.calls).toHaveLength(0);
   });
+
+  it.each([
+    { contains: 'Order in council' },
+    { segment: 'introduction', contains: 'Order in council' },
+    { segment: 'headings', contains: 'Order in council' },
+    { segment: 'schedules', contains: 'Order in council' },
+    { segment: '  ', contains: 'Order in council' },
+  ])('fails %j as invalid_text_segment naming contains before any request', async (filter) => {
+    const result = await call({ ...c15, ...filter });
+    assertError(
+      result,
+      'invalid_text_segment',
+      JsonRpcErrorCode.ValidationError,
+      RECOVERY.contains,
+    );
+    expect(result.structuredContent).toMatchObject({
+      error: {
+        message: 'contains: Expected segment body; contains filters body sections only.',
+        data: { field: 'contains' },
+      },
+    });
+    expect(bodyText(result)).toContain('contains: Expected segment body');
+    // The contract recovery addresses offset and limit, which this caller did not send.
+    expect(JSON.stringify(result)).not.toContain('Remove offset and limit');
+    expect(http.calls).toHaveLength(0);
+  });
+
+  it('declares contains in the invalid_text_segment contract', () =>
+    expect(
+      getBillTextTool.errors?.find(({ reason }) => reason === 'invalid_text_segment'),
+    ).toMatchObject({
+      when: 'offset or limit supplied without segment headings, body, or schedules, or contains without segment body.',
+      recovery: RECOVERY.segment,
+    }));
 
   it('rejects an unknown segment through the schema with the available segments', async () => {
     const result = await call({ ...c15, segment: 'preamble' });
@@ -856,6 +1099,59 @@ describe('canparl_get_bill_text production contract', () => {
     });
     expect(http.calls).toHaveLength(0);
   });
+});
+
+/** The contains scan grows linearly in the caller's text and the body together. */
+describe('sectionsContaining stays linear', { timeout: 0 }, () => {
+  const sizes = [5_000, 10_000, 20_000, 40_000, 80_000, 160_000, 320_000];
+  interface Scan {
+    query: string;
+    sections: BillTextSection[];
+  }
+  const row = (offset: number, text: string, notes: string | null = null): BillTextSection => ({
+    offset,
+    label: null,
+    marginalNote: notes,
+    headings: [],
+    text,
+    explanatoryNotes: notes,
+  });
+  it.each([
+    [
+      'sections with a repeated query',
+      (n: number): Scan => ({
+        sections: Array.from({ length: n / 64 }, (_, offset) => row(offset, 'Criminal Code', 'x')),
+        query: 'Criminal Code '.repeat(n / 14),
+      }),
+    ],
+    [
+      'a query matching a long text up to its last character',
+      (n: number): Scan => ({
+        sections: [row(0, 'ab'.repeat(n / 2))],
+        query: `${'ab'.repeat(n / 4)}b`,
+      }),
+    ],
+    [
+      'a query line ending in a break',
+      (n: number): Scan => ({
+        sections: [row(0, '§1 x'.repeat(n / 2))],
+        query: `${'§1 x'.repeat(n / 4)}\ny`,
+      }),
+    ],
+    [
+      'line breaks throughout a query',
+      (n: number): Scan => ({
+        sections: [row(0, `${'  \r\n'.repeat(n / 2)}y`)],
+        query: `${'  \r\n'.repeat(n / 4)}x`,
+      }),
+    ],
+  ])('on %s', (_shape, build) =>
+    expectLinearCpu(
+      ({ sections, query }: Scan) => sectionsContaining(sections, query),
+      build,
+      sizes,
+    ),
+  );
 });
 
 /** Route builders a table-driven case receives. */

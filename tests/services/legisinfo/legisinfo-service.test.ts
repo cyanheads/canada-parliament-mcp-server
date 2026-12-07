@@ -11,7 +11,11 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type CallBudget, createRequestContext } from '@/domain/request-context.js';
 import type { Source } from '@/domain/schemas.js';
-import { BillTextCache, LegisinfoService } from '@/services/legisinfo/legisinfo-service.js';
+import {
+  BILL_TEXT_TIMEOUT_HINT,
+  BillTextCache,
+  LegisinfoService,
+} from '@/services/legisinfo/legisinfo-service.js';
 import type { BillTextDocument } from '@/services/legisinfo/types.js';
 import {
   type BillTextXml,
@@ -530,6 +534,38 @@ describe('LegisinfoService network contract', () => {
     });
     expect(http.calls.length).toBeLessThanOrEqual(3);
   });
+  it('bounds each feed attempt to 10 s within a 20 s retry deadline', async () => {
+    const start = Date.now();
+    const starts: number[] = [];
+    http.route({
+      match: current,
+      respond: (request) => {
+        starts.push(Date.now() - start);
+        return new Promise<Response>((_resolve, reject) => {
+          request.signal.addEventListener('abort', () => reject(request.signal.reason), {
+            once: true,
+          });
+        });
+      },
+    });
+    const outcome = service.getCurrentSession(budget).then(
+      (value) => ({ value }),
+      (error: unknown) => ({ ms: Date.now() - start, error }),
+    );
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(await outcome).toMatchObject({
+      ms: 20_000,
+      error: {
+        code: JsonRpcErrorCode.Timeout,
+        data: { reason: 'retry_deadline_exceeded', retryAttempts: 2 },
+      },
+    });
+    // The first attempt stops at 10 s; the retry follows a 1 s backoff with 25% jitter.
+    expect(starts).toHaveLength(2);
+    expect(starts[0]).toBe(0);
+    expect(starts[1]).toBeGreaterThanOrEqual(10_750);
+    expect(starts[1]).toBeLessThanOrEqual(11_250);
+  });
 });
 
 describe('LegisinfoService.getBill lineage', () => {
@@ -820,7 +856,7 @@ describe('LegisinfoService bill text', () => {
       expect(result.data.body.map((section) => section.label)).toEqual(['1']);
     });
 
-    it('starts the XML request at least 250 ms after the viewer request, on one pacer', async () => {
+    it('starts the XML request at least 250 ms after the viewer request, on the bill-text pacer', async () => {
       const starts = new Map<string, number>();
       const timed =
         (response: () => Response): FetchMockResponder =>
@@ -1184,6 +1220,227 @@ describe('LegisinfoService bill text', () => {
     });
   });
 
+  describe('pacers', () => {
+    const T0 = Date.parse('2026-10-20T00:00:00Z');
+    const frPage = `${origin}${capturedRedirects.s2PremiereLecture}`;
+    const budgets: CallBudget[] = [];
+    afterEach(() => {
+      for (const extra of budgets.splice(0)) extra.dispose();
+    });
+    /** Another caller's call budget, starting now. */
+    const callBudget = (signal?: AbortSignal) => {
+      const extra = createRequestContext(createMockContext(signal ? { signal } : undefined));
+      budgets.push(extra);
+      return extra;
+    };
+    /** `response` sent `delayMs` after the request, unless the request aborts first. */
+    const answerAfter =
+      (delayMs: number, response: () => Response): FetchMockResponder =>
+      (request) =>
+        new Promise<Response>((resolve, reject) => {
+          const timer = setTimeout(() => resolve(response()), delayMs);
+          request.signal.addEventListener(
+            'abort',
+            () => {
+              clearTimeout(timer);
+              reject(request.signal.reason);
+            },
+            { once: true },
+          );
+        });
+    /** A response that never comes; the request ends only when it aborts. */
+    const hang: FetchMockResponder = (request) =>
+      new Promise<Response>((_resolve, reject) => {
+        request.signal.addEventListener('abort', () => reject(request.signal.reason), {
+          once: true,
+        });
+      });
+    /** Route 45-1 S-2's French first reading: viewer redirect, page (replaceable), XML. */
+    const routeS2Fr = (page: FetchMockResponder = viewerPage('viewer-S-2-premiere-lecture.html')) =>
+      http.route(
+        { match: viewerUrl(S2, 'fr'), respond: redirect(capturedRedirects.s2PremiereLecture) },
+        { match: frPage, respond: page },
+        { match: capturedXml.s2Fr, respond: billXml('S-2_1_F.xml') },
+      );
+    const read = (language: 'en' | 'fr', request: CallBudget) =>
+      service.getBillText('45-1', 'S-2', S2, language, request);
+    /** When `promise` settled, in ms of test time, with its value or error. */
+    const timed = <T>(promise: Promise<T>) =>
+      promise.then(
+        (value) => ({ ms: Date.now() - T0, value }),
+        (error: unknown) => ({ ms: Date.now() - T0, error }),
+      );
+    const textTimeout = {
+      code: JsonRpcErrorCode.Timeout,
+      data: {
+        reason: 'bill_text_timeout',
+        retryable: true,
+        recovery: { hint: BILL_TEXT_TIMEOUT_HINT },
+      },
+    };
+
+    it('completes session and dossier reads at once while two text reads hold the text slots', async () => {
+      routeS2({ page: answerAfter(40_000, () => viewerPage('viewer-S-2-first-reading.html')) });
+      routeS2Fr(answerAfter(40_000, () => viewerPage('viewer-S-2-premiere-lecture.html')));
+      http.route(
+        { match: picker, respond: new Response(html()) },
+        { match: current, respond: Response.json([bill]) },
+        { match: detail, respond: Response.json([bill]) },
+      );
+      const en = timed(read('en', callBudget()));
+      const fr = timed(read('fr', callBudget()));
+      await vi.advanceTimersByTimeAsync(1_000);
+      const session = timed(service.getCurrentSession(callBudget()));
+      const dossier = timed(service.getBill('45-1', 'C-901', callBudget()));
+      await vi.advanceTimersByTimeAsync(45_000);
+      // Spaced only by the feed pacer's own 250 ms gap: current feed, session picker, dossier.
+      expect(await session).toMatchObject({ ms: 1_000, value: { data: '45-1' } });
+      expect(await dossier).toMatchObject({
+        ms: 1_500,
+        value: { data: { bill: { billCode: 'C-901' } } },
+      });
+      // The slow pages still return the text on the first call.
+      expect(await en).toMatchObject({ ms: 40_000, value: { data: { language: 'en' } } });
+      expect(await fr).toMatchObject({ ms: 40_250, value: { data: { language: 'fr' } } });
+    });
+
+    it('starts a text read at once while two feed reads hold the feed slots', async () => {
+      http.route({ match: current, respond: hang }, { match: picker, respond: hang });
+      routeS2();
+      const feeds = [
+        timed(service.getCurrentSession(callBudget())),
+        timed(service.getSessions(callBudget())),
+      ];
+      await vi.advanceTimersByTimeAsync(1_000);
+      const text = timed(read('en', callBudget()));
+      await vi.advanceTimersByTimeAsync(45_000);
+      // Viewer request at 1 s, XML 250 ms later on the text pacer's own gap.
+      expect(await text).toMatchObject({
+        ms: 1_250,
+        value: { data: { xmlUrl: capturedXml.s2En } },
+      });
+      for (const feed of await Promise.all(feeds))
+        expect(feed).toMatchObject({ error: { data: { reason: 'retry_deadline_exceeded' } } });
+    });
+
+    it('fails a text read queued behind both text slots as bill_text_timeout when its budget runs out', async () => {
+      routeS2({ page: hang });
+      routeS2Fr(hang);
+      // The third caller spent 10 s before its text read, so its budget ends while the others wait.
+      const third = callBudget();
+      await vi.advanceTimersByTimeAsync(10_000);
+      const held = [timed(read('en', callBudget())), timed(read('fr', callBudget()))];
+      await vi.advanceTimersByTimeAsync(1_000);
+      const queued = timed(read('en', third));
+      await vi.advanceTimersByTimeAsync(34_000);
+      expect(await queued).toMatchObject({ ms: 45_000, error: textTimeout });
+      expect(urls()).toEqual([viewerUrl(S2), s2Page, viewerUrl(S2, 'fr'), frPage]);
+      await vi.advanceTimersByTimeAsync(10_000);
+      for (const outcome of await Promise.all(held))
+        expect(outcome).toMatchObject({ ms: 55_000, error: textTimeout });
+      expect(http.calls).toHaveLength(4);
+    });
+
+    it('sheds a text read past 20 text waiters as queue_full on the bill-text pacer', async () => {
+      routeS2({ page: hang });
+      const request = callBudget();
+      const held = [timed(read('en', request)), timed(read('en', request))];
+      await vi.advanceTimersByTimeAsync(250);
+      const waiting = Array.from({ length: 20 }, () => timed(read('en', request)));
+      const shed = await timed(read('en', request));
+      expect(shed).toMatchObject({
+        ms: 250,
+        error: {
+          code: JsonRpcErrorCode.RateLimited,
+          message: 'No legisinfo-text request slot is open and the wait queue is full.',
+          data: { reason: 'pacer_shed', shedKind: 'queue_full', queueDepth: 20 },
+        },
+      });
+      // An ordinary rate limit to the caller: wait retryAfter and call again.
+      expect(shed).not.toHaveProperty('error.data.retryable');
+      await vi.advanceTimersByTimeAsync(45_000);
+      for (const outcome of await Promise.all([...held, ...waiting]))
+        expect(outcome).toMatchObject({ ms: 45_000, error: textTimeout });
+      expect(http.calls).toHaveLength(4);
+    });
+
+    it('cancels a text read queued on the bill-text pacer when its caller cancels', async () => {
+      routeS2({ page: hang });
+      const request = callBudget();
+      const held = [timed(read('en', request)), timed(read('en', request))];
+      await vi.advanceTimersByTimeAsync(1_000);
+      const caller = new AbortController();
+      const queued = timed(read('en', callBudget(caller.signal)));
+      await vi.advanceTimersByTimeAsync(1_000);
+      caller.abort();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await queued).toMatchObject({
+        ms: 2_000,
+        error: { code: JsonRpcErrorCode.RequestCancelled },
+      });
+      await vi.advanceTimersByTimeAsync(45_000);
+      for (const outcome of await Promise.all(held))
+        expect(outcome).toMatchObject({ ms: 45_000, error: textTimeout });
+      expect(http.calls).toHaveLength(4);
+    });
+
+    it('frees both text slots after reads time out holding them', async () => {
+      routeS2({ page: streamedPage(s2Html.slice(0, 2_000), 'stall').respond });
+      routeS2Fr(streamedPage(s2Html.slice(0, 2_000), 'stall').respond);
+      const failed = [timed(read('en', callBudget())), timed(read('fr', callBudget()))];
+      await vi.advanceTimersByTimeAsync(45_000);
+      for (const outcome of await Promise.all(failed))
+        expect(outcome).toMatchObject({ ms: 45_000, error: textTimeout });
+      http.reset();
+      routeS2({ page: hang });
+      routeS2Fr(hang);
+      const next = [timed(read('en', callBudget())), timed(read('fr', callBudget()))];
+      await vi.advanceTimersByTimeAsync(250);
+      // Both new reads are in flight at once: neither failed read kept its slot.
+      expect(urls()).toEqual([viewerUrl(S2), s2Page, viewerUrl(S2, 'fr'), frPage]);
+      await vi.advanceTimersByTimeAsync(45_000);
+      for (const outcome of await Promise.all(next))
+        expect(outcome).toMatchObject({ error: textTimeout });
+    });
+
+    it('releases the queued waiters of both pacers on dispose', async () => {
+      routeS2({ page: hang });
+      http.route({ match: current, respond: hang });
+      const request = callBudget();
+      const held = [
+        timed(read('en', request)),
+        timed(read('en', request)),
+        timed(service.getCurrentSession(request)),
+        timed(service.getCurrentSession(request)),
+      ];
+      await vi.advanceTimersByTimeAsync(250);
+      const queuedText = timed(read('en', request));
+      const queuedFeed = timed(service.getCurrentSession(request));
+      await vi.advanceTimersByTimeAsync(0);
+      // Two viewer and page requests on the text pacer, two feed requests on the feed pacer.
+      expect(http.calls).toHaveLength(6);
+      service.dispose();
+      await vi.advanceTimersByTimeAsync(0);
+      const disposed = (name: string) => ({
+        error: {
+          code: JsonRpcErrorCode.RequestCancelled,
+          message: `The ${name} pacer has been disposed.`,
+        },
+      });
+      /** The outcome if already settled; a waiter a pacer kept reads as 'still queued'. */
+      const settled = <T>(promise: Promise<T>) =>
+        Promise.race([promise, Promise.resolve('still queued' as const)]);
+      expect(await settled(queuedText)).toMatchObject({ ms: 250, ...disposed('legisinfo-text') });
+      expect(await settled(queuedFeed)).toMatchObject({ ms: 250, ...disposed('legisinfo') });
+      // Later reads of either kind fail the same way, without a request.
+      expect(await timed(read('fr', request))).toMatchObject(disposed('legisinfo-text'));
+      expect(await timed(service.getCurrentSession(request))).toMatchObject(disposed('legisinfo'));
+      expect(http.calls).toHaveLength(6);
+      await vi.advanceTimersByTimeAsync(45_000);
+      await Promise.all(held);
+    });
+  });
+
   describe('cache', () => {
     it('serves a repeat from the cache with original timestamps and a fresh copy each time', async () => {
       routeS2();
@@ -1311,7 +1568,7 @@ const documentOf = (text: string): BillTextDocument => ({
     explanatoryNotes: null,
   },
   headings: [],
-  body: [{ label: '1', marginalNote: null, headings: [], text, explanatoryNotes: null }],
+  body: [{ offset: 0, label: '1', marginalNote: null, headings: [], text, explanatoryNotes: null }],
   schedules: [],
 });
 const store = (cache: BillTextCache, key: string, document: BillTextDocument, ttlMs = 900_000) =>
@@ -1407,6 +1664,7 @@ describe('BillTextCache.set stays linear', { timeout: 0 }, () => {
   const sizes = [5_000, 10_000, 20_000, 40_000, 80_000, 160_000, 320_000];
   const cache = new BillTextCache(Number.POSITIVE_INFINITY);
   const section = {
+    offset: 0,
     label: '1',
     marginalNote: null,
     headings: ['h'],

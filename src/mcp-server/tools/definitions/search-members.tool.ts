@@ -8,13 +8,14 @@ import {
   clampCount,
   filterFailure,
   foldText,
-  includesText,
   normalizeFilter,
+  normalizeNameQuery,
   normalizePostalCode,
   normalizeProvince,
   normalizeVocabulary,
   POSTAL_CODE_FORMAT,
   paginate,
+  textMatcher,
 } from '@/domain/normalization.js';
 import { extendVocabulary, OFFICIAL_PARTY_ALIASES, PARTIES } from '@/domain/reference-catalog.js';
 import { createRequestContext } from '@/domain/request-context.js';
@@ -196,7 +197,7 @@ export const searchMembersTool = tool('canparl_search_members', {
         'Parliament number, such as 41, whose official House roster to search instead of the current one: everyone who sat in it, one row each with the caucus and riding last held there. The official roster offers the 36th onward; another number fails listing those offered. Not with includeFormer or postalCode.',
       ),
     name: OptionalStringSchema.describe(
-      "Official roster: literal name substring; matching ignores case, accents, dash and quote styles, and repeated whitespace. Historical: OpenParliament's own match, where one token is surname lookup and multiple tokens are full recorded name lookup, not substring search.",
+      "Official roster: literal name substring; matching ignores case, accents, dash and quote styles, and repeated whitespace. Historical: OpenParliament's exact match, case- and accent-sensitive (Chrétien, not chretien) but ignoring dash and apostrophe styles and repeated whitespace; one token is a surname and several are a full recorded name, never a substring. For case- and accent-insensitive substring search, use parliament (36th onward) instead.",
     ),
     riding: OptionalStringSchema.describe(
       'Literal riding substring; matching ignores case, accents, dash and quote styles, and repeated whitespace. Official rosters only, not includeFormer.',
@@ -278,11 +279,19 @@ export const searchMembersTool = tool('canparl_search_members', {
         (input.riding || input.province || input.party || input.parliament !== undefined)
       )
         throw ctx.fail('unsupported_historical_filter');
+      let province: string | undefined;
+      try {
+        province = normalizeFilter('province', input.province, normalizeProvince);
+      } catch (error) {
+        throw ctx.fail('invalid_member_filter', ...filterFailure(error));
+      }
       const limit = clampCount('limit', input.limit, LIST_CAP);
       const notices: string[] = limit.notice ? [limit.notice] : [];
       if (input.includeFormer) {
-        const nameMode: 'full_name' | 'surname' | 'index' = input.name
-          ? /\s/u.test(input.name)
+        // The source's filters are exact; send the name in its recorded form, echo it as typed.
+        const query = input.name ? normalizeNameQuery(input.name) : '';
+        const nameMode: 'full_name' | 'surname' | 'index' = query
+          ? query.includes(' ')
             ? 'full_name'
             : 'surname'
           : 'index';
@@ -291,10 +300,10 @@ export const searchMembersTool = tool('canparl_search_members', {
             include: 'all',
             limit: limit.value,
             offset: input.offset,
-            ...(nameMode === 'surname' && input.name
-              ? { familyName: input.name }
-              : input.name
-                ? { name: input.name }
+            ...(nameMode === 'surname'
+              ? { familyName: query }
+              : nameMode === 'full_name'
+                ? { name: query }
                 : {}),
           },
           request,
@@ -316,7 +325,7 @@ export const searchMembersTool = tool('canparl_search_members', {
           notices.push(
             input.offset
               ? 'Retry canparl_search_members with offset 0 and the same filters.'
-              : 'Try a surname alone or the full recorded name with canparl_search_members includeFormer true.',
+              : "No recorded surname or full name matched; OpenParliament's historical match is case- and accent-sensitive. Retry canparl_search_members includeFormer true with a surname alone or the full recorded name in its recorded capitals and accents, or without includeFormer and with parliament (36th onward) for case- and accent-insensitive substring search.",
           );
         ctx.enrich({
           appliedFilters: {
@@ -370,10 +379,8 @@ export const searchMembersTool = tool('canparl_search_members', {
         isCurrent = (personId) => currentIds.has(personId);
         roster = { ...roster, provenance: [...roster.provenance, ...current.provenance] };
       }
-      let province: string | undefined;
       let party: string | undefined;
       try {
-        province = normalizeFilter('province', input.province, normalizeProvince);
         const parties = extendVocabulary(
           PARTIES,
           roster.data.map((row) => row.party),
@@ -389,11 +396,13 @@ export const searchMembersTool = tool('canparl_search_members', {
       const candidates = postalIds
         ? roster.data.filter((row) => postalIds.has(row.personId))
         : roster.data;
+      const nameMatches = input.name ? textMatcher(input.name) : null;
+      const ridingMatches = input.riding ? textMatcher(input.riding) : null;
       const rows = candidates
         .filter(
           (row) =>
-            (!input.name || includesText(row.name, input.name)) &&
-            (!input.riding || includesText(row.riding, input.riding)) &&
+            (!nameMatches || nameMatches(row.name)) &&
+            (!ridingMatches || ridingMatches(row.riding)) &&
             (!province || row.province === province) &&
             (!party || row.party === party),
         )

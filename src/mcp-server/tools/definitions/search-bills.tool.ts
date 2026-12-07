@@ -9,13 +9,13 @@ import {
   clampCount,
   compareBillCodes,
   filterFailure,
-  includesText,
   normalizeBillCode,
   normalizeChamber,
   normalizeFilter,
   normalizeSlug,
   normalizeVocabulary,
   paginate,
+  textMatcher,
 } from '@/domain/normalization.js';
 import { BILL_STATUSES, BILL_TYPES, extendVocabulary } from '@/domain/reference-catalog.js';
 import { createRequestContext } from '@/domain/request-context.js';
@@ -174,21 +174,26 @@ export const searchBillsTool = tool('canparl_search_bills', {
     const request = createRequestContext(ctx);
     try {
       const limit = clampCount('limit', input.limit, LIST_CAP);
+      let billCode: string | null;
+      let originatingChamber: 'House' | 'Senate' | null;
+      let sponsor: string | null;
+      try {
+        billCode = normalizeFilter('billCode', input.billCode, normalizeBillCode) ?? null;
+        originatingChamber =
+          normalizeFilter('originatingChamber', input.originatingChamber, normalizeChamber) ?? null;
+        sponsor = normalizeFilter('sponsor', input.sponsor, normalizeSlug) ?? null;
+      } catch (error) {
+        throw ctx.fail('invalid_bill_filter', ...filterFailure(error));
+      }
       const official = getLegisinfoService();
       const resolved = await official.resolveSession(input.session, request);
       const session = resolved.data;
       const provenance = [...resolved.provenance];
       const result = await official.listBills(session, request);
       provenance.push(...result.provenance);
-      let billCode: string | null;
-      let originatingChamber: 'House' | 'Senate' | null;
       let billType: string | null;
       let status: string | null;
-      let sponsor: string | null;
       try {
-        billCode = normalizeFilter('billCode', input.billCode, normalizeBillCode) ?? null;
-        originatingChamber =
-          normalizeFilter('originatingChamber', input.originatingChamber, normalizeChamber) ?? null;
         const types = extendVocabulary(
           BILL_TYPES,
           result.data.map((bill) => bill.billType),
@@ -205,7 +210,6 @@ export const searchBillsTool = tool('canparl_search_bills', {
           normalizeFilter('status', input.status, (value) =>
             normalizeVocabulary(value, statuses),
           ) ?? null;
-        sponsor = normalizeFilter('sponsor', input.sponsor, normalizeSlug) ?? null;
       } catch (error) {
         throw ctx.fail('invalid_bill_filter', ...filterFailure(error));
       }
@@ -243,7 +247,7 @@ export const searchBillsTool = tool('canparl_search_bills', {
           offset = page.nextOffset;
         }
       }
-      const titleContains = input.titleContains;
+      const titleMatches = input.titleContains ? textMatcher(input.titleContains) : null;
       const filtered = result.data
         .filter(
           (bill) =>
@@ -252,9 +256,9 @@ export const searchBillsTool = tool('canparl_search_bills', {
             (!originatingChamber || bill.originatingChamber === originatingChamber) &&
             (!billType || bill.billType === billType) &&
             (!status || bill.status === status) &&
-            (!titleContains ||
+            (!titleMatches ||
               [bill.longTitle.en, bill.longTitle.fr, bill.shortTitle.en, bill.shortTitle.fr].some(
-                (title) => includesText(title, titleContains),
+                titleMatches,
               )),
         )
         .sort((a, b) => compareBillCodes(a.billCode, b.billCode));

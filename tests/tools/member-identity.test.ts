@@ -5,12 +5,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type CallBudget, createRequestContext } from '@/domain/request-context.js';
 import type { Source } from '@/domain/schemas.js';
 import {
+  crosswalkProfile,
   findFormerMember,
   formerMemberNotice,
   formerMemberRecovery,
   resolvePolitician,
 } from '@/mcp-server/tools/definitions/_member-identity.js';
 import type { PoliticianProfile } from '@/services/openparliament/index.js';
+import type { RosterMember } from '@/services/ourcommons/index.js';
+import {
+  type CapturedPersonId,
+  capturedMembers,
+  currentListUrl,
+  realCrosswalkRoster,
+  realCurrentList,
+  routeCapturedMember,
+} from '../fixtures/member-tools/crosswalk.js';
 import {
   actor,
   collection,
@@ -52,6 +62,9 @@ describe('resolvePolitician', () => {
         ),
       ),
     });
+  /** The captured current list, which holds no row for the synthetic riding. */
+  const capturedList = () =>
+    http.route({ match: currentListUrl, respond: () => Response.json(realCurrentList()) });
   const candidate = (personIds: string[]) => {
     page(http, '/politicians/', { limit: 4, offset: 0, include: 'all', name: 'River Example' }, [
       { name: 'River Example', url: actor },
@@ -170,13 +183,17 @@ describe('resolvePolitician', () => {
               other_info: { parl_mp_id: [scenario === 'wrong-id' ? '1' : '2897'] },
             }),
           );
+      capturedList();
       const { resolved } = await resolve('2897');
       expect(resolved?.slug ?? null).toBe(
         ['duplicate', 'single'].includes(scenario) ? 'candidate-0' : null,
       );
+      // No verified name candidate reads the current list, which has no row for this riding.
+      const listRead = !['duplicate', 'single', 'ambiguous'].includes(scenario);
       expect(urls()).toHaveLength(
-        3 + (['four', 'continuation', 'empty'].includes(scenario) ? 0 : count),
+        3 + (['four', 'continuation', 'empty'].includes(scenario) ? 0 : count) + Number(listRead),
       );
+      expect(urls().includes(currentListUrl)).toBe(listRead);
     },
   );
 
@@ -203,8 +220,10 @@ describe('resolvePolitician', () => {
           url: `/politicians/candidate-${i}/`,
         })),
       );
+    capturedList();
     expect((await resolve('2897')).resolved).toBeNull();
-    expect(urls()).toHaveLength(4);
+    expect(urls()).toHaveLength(5);
+    expect(urls()[4]).toBe(currentListUrl);
   });
 
   it('propagates cancellation in surname discovery without starting profile verification', async () => {
@@ -294,11 +313,12 @@ describe('resolvePolitician', () => {
       () => {
         roster(2897);
         candidate(['1']);
+        capturedList();
       },
       null,
       null,
-      [rosterUrl, namePage, `${origin}${actor}`],
-      [rosterUrl, namePage, `${origin}${actor}`],
+      [rosterUrl, namePage, `${origin}${actor}`, currentListUrl],
+      [rosterUrl, namePage, `${origin}${actor}`, currentListUrl],
     ],
     [
       'a numeric OpenParliament ID absent from both rosters',
@@ -640,5 +660,478 @@ describe('former-member disclosure', () => {
     expect(formerMemberRecovery('slug').recovery.hint).toBe(
       "The slug value matches no OpenParliament profile, but its digits are a former MP's official personId; call canparl_get_member with those digits as personId.",
     );
+  });
+});
+
+describe('current-list fallback after the name tiers verify no profile', () => {
+  let http: ReturnType<typeof setup>;
+  let budget: CallBudget;
+  let caller: AbortController;
+  const fresh = () => {
+    budget?.dispose();
+    caller = new AbortController();
+    budget = createRequestContext(createMockContext({ signal: caller.signal }));
+  };
+  beforeEach(() => {
+    http = setup();
+    fresh();
+  });
+  afterEach(() => {
+    budget.dispose();
+    teardown(http);
+  });
+  const urls = () => http.calls.map((c) => c.request.url);
+  /** Resolve under the current budget, advancing fake time past every pacer gap the call needs. */
+  const resolve = async (slug: string, advanceMs = 44_000) => {
+    const provenance: Source[] = [];
+    const pending = resolvePolitician(slug, budget, provenance).then(
+      (value) => ({ value }),
+      (error: unknown) => ({ error }),
+    );
+    await vi.advanceTimersByTimeAsync(advanceMs);
+    const outcome = await pending;
+    if ('error' in outcome) throw outcome.error;
+    return { resolved: outcome.value.profile, provenance };
+  };
+  const capturedRoster = () =>
+    http.route({ match: rosterUrl, respond: () => new Response(realCrosswalkRoster()) });
+  const capturedList = () =>
+    http.route({ match: currentListUrl, respond: () => Response.json(realCurrentList()) });
+
+  it.each(Object.entries(capturedMembers))(
+    'resolves %s, whose name tiers verify no profile, through its riding on the captured list',
+    async (personId, { slug }) => {
+      capturedRoster();
+      capturedList();
+      const sequence = routeCapturedMember(http, personId as CapturedPersonId);
+      const { resolved, provenance } = await resolve(personId);
+      expect(resolved).toMatchObject({ slug, personIds: [personId] });
+      expect(urls()).toEqual([rosterUrl, ...sequence]);
+      expect(provenance.map((source) => source.url)).toEqual([rosterUrl, ...sequence]);
+    },
+  );
+
+  it('serves every crosswalk from one list read for fifteen minutes, then reads it again', async () => {
+    capturedRoster();
+    capturedList();
+    for (const personId of ['71902', '122443', '123418'] as const)
+      routeCapturedMember(http, personId);
+    expect((await resolve('71902')).resolved?.slug).toBe('michelle-rempel');
+    fresh();
+    const second = await resolve('122443');
+    expect(second.resolved?.slug).toBe('jessica-fancy-landry');
+    expect(second.provenance).toContainEqual(
+      expect.objectContaining({ url: currentListUrl, cached: true }),
+    );
+    expect(urls().filter((url) => url === currentListUrl)).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(15 * 60_000);
+    fresh();
+    expect((await resolve('123418')).resolved?.slug).toBe('amanpreet-gill');
+    expect(urls().filter((url) => url === currentListUrl)).toHaveLength(2);
+  });
+
+  it("matches the roster's Halifax West—Peggy's Cove to the list's Halifax West—Peggy’s Cove", async () => {
+    const roster = realCrosswalkRoster();
+    const list = realCurrentList();
+    // The captured pair differs only in its apostrophe, so a byte comparison finds no row.
+    expect(roster).toContain("<ConstituencyName>Halifax West—Peggy's Cove</ConstituencyName>");
+    expect(JSON.stringify(list)).toContain('"Halifax West—Peggy’s Cove"');
+    capturedRoster();
+    capturedList();
+    // Synthetic misses on both name tiers, so only the riding can reach the profile.
+    const params = { limit: 4, offset: 0, include: 'all' };
+    page(http, '/politicians/', { ...params, name: 'Lena Metlege Diab' }, []);
+    page(http, '/politicians/', { ...params, family_name: 'Diab' }, []);
+    const diab = '/politicians/lena-metlege-diab/';
+    json(http, diab, {
+      url: diab,
+      name: 'Lena Metlege Diab',
+      other_info: { parl_mp_id: ['109915'] },
+    });
+    expect((await resolve('109915')).resolved?.slug).toBe('lena-metlege-diab');
+    expect(urls().slice(-2)).toEqual([currentListUrl, `${origin}${diab}`]);
+  });
+
+  /** Synthetic current member 2897, River Example of Synthetic [riding], Ontario, missed by both name tiers. */
+  const missedByName = () => {
+    roster2897();
+    page(http, '/politicians/', { limit: 4, offset: 0, include: 'all', name: 'River Example' }, []);
+    page(
+      http,
+      '/politicians/',
+      { limit: 4, offset: 0, include: 'all', family_name: 'Example' },
+      [],
+    );
+  };
+  const roster2897 = () =>
+    http.route({
+      match: rosterUrl,
+      respond: () =>
+        new Response(
+          collection('ArrayOfMemberOfParliament', 'MemberOfParliament', [rawPerson(2897)]),
+        ),
+    });
+  const namePageUrl = `${origin}/politicians/?limit=4&offset=0&include=all&name=River+Example`;
+  const surnameUrl = `${origin}/politicians/?limit=4&offset=0&include=all&family_name=Example`;
+  const row = (slug: string, riding = 'Synthetic [riding]', province = 'ON') => ({
+    name: 'Listed Name',
+    url: `/politicians/${slug}/`,
+    current_riding: { name: { en: riding }, province },
+  });
+  const list = (rows: unknown[], next: string | null = null) =>
+    http.route({
+      match: currentListUrl,
+      respond: () =>
+        Response.json({ objects: rows, pagination: { offset: 0, limit: 500, next_url: next } }),
+    });
+  const listed = (slug: string, personId = '2897', name = 'River Example') =>
+    json(http, `/politicians/${slug}/`, {
+      url: `/politicians/${slug}/`,
+      name,
+      other_info: { parl_mp_id: [personId] },
+    });
+
+  /** Case, list rows, continuation, profiles routed, resolved slug, and the profiles read after the list. */
+  it.each<[string, unknown[], string | null, () => void, string | null, string[]]>([
+    ['one verifying riding row', [row('a')], null, () => listed('a'), 'a', ['a']],
+    [
+      'three riding rows, the last verifying',
+      [row('a'), row('b'), row('c')],
+      null,
+      () => {
+        listed('a', '1');
+        listed('b', '2897', 'Different Person');
+        listed('c');
+      },
+      'c',
+      ['a', 'b', 'c'],
+    ],
+    ['no riding match', [row('a', 'Other riding')], null, () => listed('a'), null, []],
+    ['a riding match in another province', [row('a', undefined, 'QC')], null, () => {}, null, []],
+    ['four riding rows', [row('a'), row('b'), row('c'), row('d')], null, () => {}, null, []],
+    [
+      'a list continuation',
+      [row('a')],
+      `${currentListUrl.replace('offset=0', 'offset=500')}`,
+      () => listed('a'),
+      null,
+      [],
+    ],
+    [
+      'a riding row whose profile lists another personId',
+      [row('a')],
+      null,
+      () => listed('a', '1'),
+      null,
+      ['a'],
+    ],
+    [
+      'a riding row whose profile records neither the name nor an alias',
+      [row('a')],
+      null,
+      () => listed('a', '2897', 'Different Person'),
+      null,
+      ['a'],
+    ],
+    [
+      'two riding rows that both verify',
+      [row('a'), row('b')],
+      null,
+      () => {
+        listed('a');
+        listed('b');
+      },
+      null,
+      ['a', 'b'],
+    ],
+  ])(
+    'resolves %s to its one verified row or to no profile',
+    async (_case, rows, next, profiles, expected, read) => {
+      missedByName();
+      list(rows, next);
+      profiles();
+      const { resolved } = await resolve('2897');
+      expect(resolved?.slug ?? null).toBe(expected);
+      expect(urls()).toEqual([
+        rosterUrl,
+        namePageUrl,
+        surnameUrl,
+        currentListUrl,
+        ...read.map((slug) => `${origin}/politicians/${slug}/`),
+      ]);
+    },
+  );
+
+  it('reads the list after a continued exact-name page', async () => {
+    roster2897();
+    page(
+      http,
+      '/politicians/',
+      { limit: 4, offset: 0, include: 'all', name: 'River Example' },
+      [{ name: 'River Example', url: '/politicians/candidate-0/' }],
+      4,
+    );
+    list([row('a')]);
+    listed('a');
+    expect((await resolve('2897')).resolved?.slug).toBe('a');
+    expect(urls()).toEqual([rosterUrl, namePageUrl, currentListUrl, `${origin}/politicians/a/`]);
+  });
+
+  /** A read that never answers until its request is aborted. */
+  const stalled = (request: Request) =>
+    new Promise<Response>((_resolve, reject) => {
+      request.signal.addEventListener('abort', () => reject(request.signal.reason), {
+        once: true,
+      });
+    });
+  /** A read whose headers arrive and whose body then stops until its request is aborted. */
+  const stalledBody = (request: Request) =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"objects": ['));
+          request.signal.addEventListener('abort', () => controller.error(request.signal.reason), {
+            once: true,
+          });
+        },
+      }),
+    );
+  /** River Example (2897) as `missedByName` routes his roster row: sitting, so the tier runs. */
+  const sitting: RosterMember = {
+    personId: '2897',
+    name: 'River Example',
+    firstName: 'River',
+    lastName: 'Example',
+    party: 'Liberal',
+    riding: 'Synthetic [riding]',
+    province: 'Ontario',
+    from: '2025-04-28T00:00:00',
+    to: null,
+    url: 'https://www.ourcommons.ca/Members/en/2897',
+  };
+  /** The failure `crosswalkProfile` rejects with, as the fields a caller reads from it. */
+  const crosswalkFailure = async (advanceMs = 44_000) => {
+    const pending = crosswalkProfile(sitting, budget, []).then(
+      (profile) => ({ profile }),
+      (error: { code?: number; data?: { reason?: unknown; retryable?: unknown } }) => ({
+        code: error.code,
+        reason: error.data?.reason,
+        retryable: error.data?.retryable,
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(advanceMs);
+    return pending;
+  };
+  const nameTierPages = () => {
+    page(http, '/politicians/', { limit: 4, offset: 0, include: 'all', name: 'River Example' }, []);
+    page(
+      http,
+      '/politicians/',
+      { limit: 4, offset: 0, include: 'all', family_name: 'Example' },
+      [],
+    );
+  };
+  /**
+   * Case, response, and the code, `data.reason`, and `data.retryable` it reaches callers with: the
+   * failure a name-tier page or profile read of the same response propagates unchanged.
+   */
+  type SourceFailure = [
+    string,
+    (request: Request) => Response | Promise<Response>,
+    number,
+    string | undefined,
+    boolean | undefined,
+  ];
+  const retryDeadline = 'retry_deadline_exceeded';
+  const listFailures: SourceFailure[] = [
+    [
+      'HTTP 403',
+      () => new Response('<html>refused</html>', { status: 403 }),
+      JsonRpcErrorCode.Forbidden,
+      undefined,
+      undefined,
+    ],
+    [
+      'HTTP 404',
+      () => new Response('', { status: 404 }),
+      JsonRpcErrorCode.NotFound,
+      undefined,
+      undefined,
+    ],
+    [
+      'HTTP 429 on every attempt',
+      () => new Response('', { status: 429 }),
+      JsonRpcErrorCode.RateLimited,
+      undefined,
+      undefined,
+    ],
+    [
+      'HTTP 500 on every attempt',
+      () => new Response('', { status: 500 }),
+      JsonRpcErrorCode.ServiceUnavailable,
+      undefined,
+      undefined,
+    ],
+    [
+      'HTTP 503 on every attempt',
+      () => new Response('', { status: 503 }),
+      JsonRpcErrorCode.ServiceUnavailable,
+      undefined,
+      undefined,
+    ],
+    ['a read that never answers', stalled, JsonRpcErrorCode.Timeout, retryDeadline, undefined],
+    [
+      'a body that stalls after its headers',
+      stalledBody,
+      JsonRpcErrorCode.Timeout,
+      retryDeadline,
+      undefined,
+    ],
+    [
+      'malformed JSON',
+      () => new Response('{'),
+      JsonRpcErrorCode.SerializationError,
+      undefined,
+      false,
+    ],
+  ];
+  it.each(listFailures)(
+    'propagates a name-tier read of the same response failing with %s from the list read',
+    async (_case, respond, code, reason, retryable) => {
+      nameTierPages();
+      http.route({ match: currentListUrl, respond });
+      expect(await crosswalkFailure()).toEqual({ code, reason, retryable });
+      expect(urls().slice(0, 3)).toEqual([namePageUrl, surnameUrl, currentListUrl]);
+      expect(
+        urls()
+          .slice(3)
+          .every((url) => url === currentListUrl),
+      ).toBe(true);
+    },
+  );
+  it.each(listFailures)(
+    'fails as a name-tier page failing with %s does',
+    async (_case, respond, code, reason, retryable) => {
+      http.route({ match: namePageUrl, respond });
+      expect(await crosswalkFailure()).toEqual({ code, reason, retryable });
+      expect(urls().every((url) => url === namePageUrl)).toBe(true);
+    },
+  );
+
+  const ridingProfileFailures: SourceFailure[] = [
+    [
+      'HTTP 404',
+      () => new Response('', { status: 404 }),
+      JsonRpcErrorCode.NotFound,
+      undefined,
+      undefined,
+    ],
+    [
+      'HTTP 429 on every attempt',
+      () => new Response('', { status: 429 }),
+      JsonRpcErrorCode.RateLimited,
+      undefined,
+      undefined,
+    ],
+    [
+      'HTTP 500 on every attempt',
+      () => new Response('', { status: 500 }),
+      JsonRpcErrorCode.ServiceUnavailable,
+      undefined,
+      undefined,
+    ],
+    ['a read that never answers', stalled, JsonRpcErrorCode.Timeout, retryDeadline, undefined],
+  ];
+  it.each(ridingProfileFailures)(
+    'propagates a riding row’s profile read failing with %s, as a name candidate’s would',
+    async (_case, respond, code, reason, retryable) => {
+      nameTierPages();
+      list([row('a'), row('b')]);
+      listed('b');
+      http.route({ match: `${origin}/politicians/a/`, respond });
+      expect(await crosswalkFailure()).toEqual({ code, reason, retryable });
+      // The failed read ends the tier; the second riding row, which would verify, is never read.
+      expect(urls().slice(0, 4)).toEqual([
+        namePageUrl,
+        surnameUrl,
+        currentListUrl,
+        `${origin}/politicians/a/`,
+      ]);
+      expect(urls()).not.toContain(`${origin}/politicians/b/`);
+    },
+  );
+
+  it.each([
+    ['the list read', currentListUrl],
+    ['a riding row’s profile read', `${origin}/politicians/a/`],
+  ])('reads NotFound from %s as no profile, as from a name-tier read', async (_case, failing) => {
+    missedByName();
+    http.route({ match: failing, respond: () => new Response('', { status: 404 }) });
+    list([row('a')]);
+    expect((await resolve('2897')).resolved).toBeNull();
+    expect(urls().at(-1)).toBe(failing);
+  });
+
+  it('fails on the upstream subdeadline during the list read, at that deadline', async () => {
+    await vi.advanceTimersByTimeAsync(40_000);
+    missedByName();
+    http.route({ match: currentListUrl, respond: stalled });
+    let settled = false;
+    const pending = resolvePolitician('2897', budget, [])
+      .then(
+        (value) => ({ value }),
+        (error: unknown) => ({ error }),
+      )
+      .finally(() => {
+        settled = true;
+      });
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await pending).toMatchObject({
+      error: {
+        code: JsonRpcErrorCode.Timeout,
+        message: 'Upstream work exceeded its 45 second budget.',
+      },
+    });
+    expect(urls()).toEqual([rosterUrl, namePageUrl, surnameUrl, currentListUrl]);
+  });
+
+  it('fails the call when the caller cancels during the list read', async () => {
+    missedByName();
+    http.route({
+      match: currentListUrl,
+      respond: () => {
+        caller.abort();
+        return Response.json(realCurrentList());
+      },
+    });
+    await expect(resolve('2897')).rejects.toMatchObject({
+      code: JsonRpcErrorCode.RequestCancelled,
+    });
+  });
+
+  it('never reads the list for a former member', async () => {
+    page(http, '/politicians/', { limit: 4, offset: 0, include: 'all', name: 'River Example' }, []);
+    page(
+      http,
+      '/politicians/',
+      { limit: 4, offset: 0, include: 'all', family_name: 'Example' },
+      [],
+    );
+    const former: RosterMember = {
+      personId: '2897',
+      name: 'River Example',
+      firstName: 'River',
+      lastName: 'Example',
+      party: 'Liberal',
+      riding: 'Synthetic [riding]',
+      province: 'Ontario',
+      from: '2019-10-21T00:00:00',
+      to: '2021-08-15T23:59:59',
+      url: 'https://www.ourcommons.ca/Members/en/2897',
+    };
+    expect(await settle(crosswalkProfile(former, budget, []))).toBeNull();
+    expect(urls()).toEqual([namePageUrl, surnameUrl]);
   });
 });

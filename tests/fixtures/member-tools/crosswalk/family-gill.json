@@ -1,0 +1,12 @@
+{
+  "objects": [
+    { "name": "Parm Gill", "url": "/politicians/parm-gill/" },
+    { "name": "Maril\u00e8ne Gill", "url": "/politicians/marilene-gill/" },
+    { "name": "Amarjeet Gill", "url": "/politicians/amarjeet-gill/" },
+    { "name": "Harb Gill", "url": "/politicians/harb-gill/" },
+    { "name": "Dalwinder Gill", "url": "/politicians/dalwinder-gill/" },
+    { "name": "Amanpreet S. Gill", "url": "/politicians/amanpreet-gill/" },
+    { "name": "Sukhman Gill", "url": "/politicians/sukhman-gill/" }
+  ],
+  "pagination": { "offset": 0, "limit": 20, "next_url": null, "previous_url": null }
+}

@@ -7,6 +7,7 @@ import type {
   Division,
   MemberVote,
   OurCommonsMember,
+  PairedFlag,
   RecordedBallot,
   RosterMember,
   VoteParticipant,
@@ -127,21 +128,33 @@ function billCode(row: RecordValue): string | null {
 function divisionUrl(session: string, number: number): string {
   return `https://www.ourcommons.ca/Members/en/votes/${session.replace('-', '/')}/${number}`;
 }
-/** Recorded ballot whose `IsVote*` flags, when present, agree with it. */
-function recordedBallot(row: RecordValue): RecordedBallot {
+/** An optional `IsVote*` boolean: `true`/`1` or `false`/`0`, null when absent or nil. */
+function flag(row: RecordValue, value: RecordedBallot): boolean | null {
+  const key = `IsVote${value}`;
+  const token = text(row, key);
+  if (token === null) return null;
+  if (token === 'true' || token === '1') return true;
+  if (token === 'false' || token === '0') return false;
+  return malformed(key);
+}
+/**
+ * The ballot cast (`VoteValueName`) and the House's paired flag. `IsVoteYea`/`IsVoteNay`, when
+ * present, agree with the ballot. A member who voted while paired is a `Yea` or `Nay` with
+ * `IsVotePaired` true, and the House counts that row in both tallies; a `Paired` ballot is always
+ * paired, so its flag may not be false.
+ */
+function recordedBallot(row: RecordValue): { ballot: RecordedBallot; paired: PairedFlag } {
   const ballot = required(row, 'VoteValueName');
   if (ballot !== 'Yea' && ballot !== 'Nay' && ballot !== 'Paired')
     return malformed('VoteValueName');
-  for (const value of ['Yea', 'Nay', 'Paired']) {
-    const flag = text(row, `IsVote${value}`);
-    if (flag === null) continue;
-    if (
-      !['true', 'false', '1', '0'].includes(flag) ||
-      ['true', '1'].includes(flag) !== (ballot === value)
-    )
-      malformed(`IsVote${value}`);
+  for (const value of ['Yea', 'Nay'] as const) {
+    const set = flag(row, value);
+    if (set !== null && set !== (ballot === value)) malformed(`IsVote${value}`);
   }
-  return ballot;
+  const paired = flag(row, 'Paired');
+  if (ballot !== 'Paired') return { ballot, paired };
+  if (paired === false) malformed('IsVotePaired');
+  return { ballot, paired: true };
 }
 /** Parse the real HTML session picker without executing page scripts. */
 export function parseVoteSessions(html: string): VoteSession[] {
@@ -252,7 +265,7 @@ export function parseVoteParticipants(
     records(xml, 'ArrayOfVoteParticipant', 'VoteParticipant').map((row) => {
       identity(row, session);
       if (positive(row, 'DecisionDivisionNumber') !== number) malformed('division identity');
-      return { ...person(row), ballot: recordedBallot(row) };
+      return { ...person(row), ...recordedBallot(row) };
     }),
     (row) => row.personId,
   );
@@ -274,6 +287,7 @@ export function parseMemberVotes(xml: string, personId: string, session?: string
       const dateTime = text(row, 'DecisionEventDateTime');
       if (dateTime !== null && !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/.test(dateTime))
         malformed('DecisionEventDateTime');
+      const { ballot, paired: ballotPaired } = recordedBallot(row);
       return {
         session: current,
         number,
@@ -285,7 +299,8 @@ export function parseMemberVotes(xml: string, personId: string, session?: string
         paired: integer(row, 'DecisionDivisionNumberOfPaired', true),
         documentType: text(row, 'DecisionDivisionDocumentTypeName'),
         billCode: billCode(row),
-        ballot: recordedBallot(row),
+        ballot,
+        ballotPaired,
         url: divisionUrl(current, number),
       };
     }),

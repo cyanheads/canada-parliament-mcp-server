@@ -14,6 +14,7 @@ import {
   realPostalLookup,
   realRoster,
 } from '../../fixtures/member-tools/harness.js';
+import { realParticipants } from '../../fixtures/vote-tools/harness.js';
 
 const person =
   '<PersonId>9001</PersonId><PersonOfficialFirstName>River</PersonOfficialFirstName><PersonOfficialLastName>Example</PersonOfficialLastName>';
@@ -329,6 +330,115 @@ describe('House source parsing', () => {
   ])('rejects invalid or conflicting ballot flags', (extra) =>
     expect(() => parseVoteParticipants(ballots(extra), '45-1', 901)).toThrow(),
   );
+  /** A ballot with each `IsVote*` flag present only when given. */
+  const flagged = (ballot: string, flags: Partial<Record<'Yea' | 'Nay' | 'Paired', string>>) =>
+    `<VoteValueName>${ballot}</VoteValueName>${Object.entries(flags)
+      .map(([name, value]) => `<IsVote${name}>${value}</IsVote${name}>`)
+      .join('')}`;
+  it.each<[string, string, string]>([
+    ['an unknown ballot', flagged('Absent', {}), 'VoteValueName'],
+    ['a blank ballot', flagged(' ', {}), 'VoteValueName'],
+    ['Yea beside a false Yea flag', flagged('Yea', { Yea: 'false' }), 'IsVoteYea'],
+    ['Yea beside a set Nay flag', flagged('Yea', { Yea: 'true', Nay: 'true' }), 'IsVoteNay'],
+    ['Nay beside a set Yea flag', flagged('Nay', { Yea: '1', Nay: '1' }), 'IsVoteYea'],
+    ['Nay beside a false Nay flag', flagged('Nay', { Nay: '0' }), 'IsVoteNay'],
+    [
+      'Paired beside a set Yea flag',
+      flagged('Paired', { Yea: 'true', Paired: 'true' }),
+      'IsVoteYea',
+    ],
+    ['Paired beside a set Nay flag', flagged('Paired', { Nay: '1' }), 'IsVoteNay'],
+    [
+      'Paired beside a false Paired flag',
+      flagged('Paired', { Yea: 'false', Nay: 'false', Paired: 'false' }),
+      'IsVotePaired',
+    ],
+    ['Paired beside a 0 Paired flag', flagged('Paired', { Paired: '0' }), 'IsVotePaired'],
+    ['a yes Yea flag', flagged('Yea', { Yea: 'yes' }), 'IsVoteYea'],
+    ['an uppercase Nay flag', flagged('Nay', { Nay: 'TRUE' }), 'IsVoteNay'],
+    ['a padded Paired flag', flagged('Yea', { Yea: 'true', Paired: ' true' }), 'IsVotePaired'],
+    ['a blank Paired flag', flagged('Nay', { Nay: 'true', Paired: '' }), 'IsVotePaired'],
+    ['a yes Paired flag', flagged('Paired', { Paired: 'yes' }), 'IsVotePaired'],
+  ])('rejects %s as a malformed response naming the field', (_name, extra, field) =>
+    expect(() => parseVoteParticipants(ballots(extra), '45-1', 901)).toThrow(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          reason: 'upstream_response_invalid',
+          field,
+          retryable: false,
+        }),
+      }),
+    ),
+  );
+  it.each<[string, string, Partial<Record<'Yea' | 'Nay' | 'Paired', string>>, boolean | null]>([
+    ['Yea cast while paired', 'Yea', { Yea: 'true', Nay: 'false', Paired: 'true' }, true],
+    ['Nay cast while paired, numeric flags', 'Nay', { Yea: '0', Nay: '1', Paired: '1' }, true],
+    ['Yea, not paired', 'Yea', { Yea: 'true', Nay: 'false', Paired: 'false' }, false],
+    ['Nay, not paired, numeric flag', 'Nay', { Nay: '1', Paired: '0' }, false],
+    ['Yea without a Paired flag', 'Yea', { Yea: 'true', Nay: 'false' }, null],
+    ['Nay without any flag', 'Nay', {}, null],
+    ['Paired', 'Paired', { Yea: 'false', Nay: 'false', Paired: 'true' }, true],
+    ['Paired with a numeric flag', 'Paired', { Paired: '1' }, true],
+    ['Paired without any flag', 'Paired', {}, true],
+  ])('reads %s as the cast ballot and the House paired flag', (_name, ballot, flags, paired) => {
+    const [row] = parseVoteParticipants(ballots(flagged(ballot, flags)), '45-1', 901);
+    expect({ ballot: row?.ballot, paired: row?.paired }).toEqual({ ballot, paired });
+  });
+  it('reads a nil Paired flag beside Yea as unknown', () =>
+    expect(
+      parseVoteParticipants(
+        ballots(`${flagged('Yea', { Yea: 'true' })}<IsVotePaired xsi:nil="true"/>`),
+        '45-1',
+        901,
+      )[0]?.paired,
+    ).toBeNull());
+  it.each<[321 | 323, [number, number, number, number], [string, string][]]>([
+    [323, [301, 1, 13, 14], [['89139', 'Yea']]],
+    [
+      321,
+      [168, 142, 10, 12],
+      [
+        ['63908', 'Nay'],
+        ['89139', 'Nay'],
+      ],
+    ],
+  ])(
+    'reads every row of real 44-1 division %i, counting a member who voted while paired in both tallies',
+    (number, [yea, nay, pairedBallots, pairedFlags], votedWhilePaired) => {
+      const rows = parseVoteParticipants(realParticipants(number), '44-1', number);
+      const count = (keep: (row: (typeof rows)[number]) => boolean) => rows.filter(keep).length;
+      expect([
+        count((row) => row.ballot === 'Yea'),
+        count((row) => row.ballot === 'Nay'),
+        count((row) => row.ballot === 'Paired'),
+        count((row) => row.paired === true),
+        count((row) => row.paired === false),
+      ]).toEqual([yea, nay, pairedBallots, pairedFlags, rows.length - pairedFlags]);
+      expect(
+        rows
+          .filter((row) => row.paired && row.ballot !== 'Paired')
+          .map((row) => [row.personId, row.ballot])
+          .sort(),
+      ).toEqual(votedWhilePaired);
+    },
+  );
+  it("maps Liepert's real 44-1 #323 row as a Yea cast while paired", () =>
+    expect(
+      parseVoteParticipants(realParticipants(323), '44-1', 323).find(
+        (row) => row.personId === '89139',
+      ),
+    ).toEqual({
+      personId: '89139',
+      firstName: 'Ron',
+      lastName: 'Liepert',
+      name: 'Ron Liepert',
+      party: 'Conservative',
+      riding: 'Calgary Signal Hill',
+      province: 'Alberta',
+      url: 'https://www.ourcommons.ca/Members/en/89139',
+      ballot: 'Yea',
+      paired: true,
+    }));
   it('rejects wrong ballot session, number, and duplicate people', () => {
     expect(() => parseVoteParticipants(ballots(), '44-1', 901)).toThrow();
     expect(() => parseVoteParticipants(ballots(), '45-1', 902)).toThrow();
@@ -369,6 +479,7 @@ describe('member votes feed parsing', () => {
       documentType: 'Supply',
       billCode: null,
       ballot: 'Yea',
+      ballotPaired: false,
       url: 'https://www.ourcommons.ca/Members/en/votes/45/1/179',
     });
     expect(rows[1]).toMatchObject({
@@ -398,6 +509,7 @@ describe('member votes feed parsing', () => {
       documentType: 'Ways and means',
       billCode: null,
       ballot: 'Yea',
+      ballotPaired: false,
       url: 'https://www.ourcommons.ca/Members/en/votes/45/1/196',
     });
     expect(rows.at(-1)).toMatchObject({
@@ -413,6 +525,8 @@ describe('member votes feed parsing', () => {
       ),
     ).toEqual([]);
     expect(rows.filter((row) => row.paired === 0)).toHaveLength(22);
+    // No 45-1 row of this feed was cast while paired: the flag follows the ballot exactly.
+    expect(rows.filter((row) => row.ballotPaired !== (row.ballot === 'Paired'))).toEqual([]);
     expect(rows.filter((row) => row.billCode === 'C-15').map((row) => row.number)).toEqual([
       82, 81, 80, 79, 78, 77, 76, 75, 53,
     ]);
@@ -445,6 +559,36 @@ describe('member votes feed parsing', () => {
       parseMemberVotes(realMemberVotes('88721-45-1'), '88721', '45-1').map((row) => row.ballot),
     ).toEqual(['Paired', 'Paired', 'Yea']);
   });
+  it('reads a real member who voted while paired with the ballot cast and the House paired flag', () => {
+    const rows = parseMemberVotes(realMemberVotes('89139-44-1'), '89139', '44-1');
+    expect(rows.map(({ number, ballot, ballotPaired }) => [number, ballot, ballotPaired])).toEqual([
+      [324, 'Nay', false],
+      [323, 'Yea', true],
+      [322, 'Yea', true],
+      [321, 'Nay', true],
+      [320, 'Paired', true],
+    ]);
+    expect(rows[1]).toEqual({
+      session: '44-1',
+      number: 323,
+      dateTime: '2023-05-15T15:25:00',
+      subject:
+        '3rd reading and adoption of Bill C-13, An Act to amend the Official Languages Act, to enact the Use of French in Federally Regulated Private Businesses Act and to make related amendments to other Acts',
+      result: 'Agreed To',
+      yeas: 301,
+      nays: 1,
+      paired: 14,
+      documentType: 'Legislative Process',
+      billCode: 'C-13',
+      ballot: 'Yea',
+      ballotPaired: true,
+      url: 'https://www.ourcommons.ca/Members/en/votes/44/1/323',
+    });
+  });
+  it('reads an omitted Paired flag beside Yea as unknown', () =>
+    expect(
+      parseMemberVotes(edit('<IsVotePaired>false</IsVotePaired>', ''), '2897')[0]?.ballotPaired,
+    ).toBeNull());
   it('reads the real empty body for a session the member did not sit in', () => {
     expect(parseMemberVotes(realMemberVotes('empty'), '2897', '39-1')).toEqual([]);
   });
@@ -468,6 +612,12 @@ describe('member votes feed parsing', () => {
     ['two sessions in one feed', edit('<SessionNumber>1<', '<SessionNumber>2<'), '2897', undefined],
     ['an unknown ballot', edit('>Yea</VoteValueName>', '>Yes</VoteValueName>'), '2897', undefined],
     ['a conflicting flag', edit('<IsVoteNay>false<', '<IsVoteNay>true<'), '2897', undefined],
+    [
+      'a Paired ballot the feed marks unpaired',
+      realMemberVotes('88721-45-1').replace('<IsVotePaired>true<', '<IsVotePaired>false<'),
+      '88721',
+      undefined,
+    ],
     [
       'a duplicate division',
       edit('</ArrayOfMemberVote>', `${firstRow}</ArrayOfMemberVote>`),

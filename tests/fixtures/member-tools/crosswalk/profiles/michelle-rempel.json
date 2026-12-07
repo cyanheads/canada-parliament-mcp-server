@@ -1,0 +1,98 @@
+{
+  "name": "Michelle Rempel",
+  "given_name": "Michelle",
+  "family_name": "Rempel",
+  "gender": "female",
+  "image": "/media/polpics/michelle-rempel_LRH8jLL.jpg",
+  "other_info": {
+    "alternate_name": ["michelle rempel", "michelle rempel garner"],
+    "twitter_id": ["14538949"],
+    "twitter": ["MichelleRempel"],
+    "wordcloud": ["autoimg/wordcloud-pol/michelle-rempel.png"],
+    "parlinfo_id": ["9225dd6b-e672-44d5-8bb7-c634b7e72f2e"],
+    "parl_affil_id": [
+      "317693",
+      "320161",
+      "320715",
+      "171387",
+      "278248",
+      "280211",
+      "292273",
+      "280723",
+      "283324",
+      "282638",
+      "300736",
+      "283208",
+      "281750",
+      "311531",
+      "283719",
+      "281641",
+      "170436",
+      "283436",
+      "170871",
+      "183618",
+      "194595",
+      "187273",
+      "191943",
+      "187239",
+      "213994",
+      "218308",
+      "234769",
+      "217441",
+      "252813",
+      "261776",
+      "264403",
+      "267089",
+      "265720",
+      "285020",
+      "218569",
+      "216900",
+      "216609",
+      "216803",
+      "258579",
+      "255993",
+      "269156",
+      "268127"
+    ],
+    "favourite_word": ["liberals"],
+    "parl_mp_id": ["71902"],
+    "favourite_word_fr": ["libéraux"]
+  },
+  "links": [
+    {
+      "url": "https://www.ourcommons.ca/members/en/michelle-rempel(71902)",
+      "note": "Page on ourcommons.ca"
+    }
+  ],
+  "memberships": [
+    {
+      "url": "/politicians/memberships/4385/",
+      "start_date": "2015-10-19",
+      "end_date": null,
+      "party": {
+        "name": { "en": "Conservative Party of Canada" },
+        "short_name": { "en": "Conservative" }
+      },
+      "label": { "en": "Conservative MP for Calgary Nose Hill" },
+      "riding": { "name": { "en": "Calgary Nose Hill" }, "province": "AB", "id": 48011 }
+    },
+    {
+      "url": "/politicians/memberships/4118/",
+      "start_date": "2011-05-02",
+      "end_date": "2015-10-19",
+      "party": {
+        "name": { "en": "Conservative Party of Canada" },
+        "short_name": { "en": "Conservative" }
+      },
+      "label": { "en": "Conservative MP for Calgary Centre-North" },
+      "riding": { "name": { "en": "Calgary Centre-North" }, "province": "AB", "id": 48003 }
+    }
+  ],
+  "url": "/politicians/michelle-rempel/",
+  "related": {
+    "speeches_url": "/speeches/?politician=michelle-rempel",
+    "ballots_url": "/votes/ballots/?politician=michelle-rempel",
+    "sponsored_bills_url": "/bills/?sponsor_politician=michelle-rempel",
+    "activity_rss_url": "/politicians/9042/rss/activity/"
+  }
+}

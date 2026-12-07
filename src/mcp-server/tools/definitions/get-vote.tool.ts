@@ -38,11 +38,25 @@ const PartyTallySchema = z
     party: z.string().nullable().describe('Source caucus, or null for unknown.'),
     yea: z.number().int().nonnegative().describe('Recorded Yea ballots.'),
     nay: z.number().int().nonnegative().describe('Recorded Nay ballots.'),
-    paired: z.number().int().nonnegative().describe('Recorded Paired ballots; never doubled.'),
-    total: z.number().int().nonnegative().describe('Total recorded ballots for this caucus.'),
+    paired: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe(
+        'Participants the House lists as paired (ballots with paired true), each counted once: Paired ballots plus any Yea or Nay cast while paired.',
+      ),
+    total: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe(
+        'Recorded participants for this caucus, one per participant; a Yea or Nay cast while paired also counts in paired, so yea + nay + paired can exceed total.',
+      ),
   })
   .strict()
-  .describe('Unfiltered recorded ballots for one source caucus.');
+  .describe(
+    'Unfiltered recorded ballots for one source caucus, counted as the official tally counts them.',
+  );
 /** Per-call ballot page cap. */
 const BALLOT_CAP = 400;
 const enrichment = {
@@ -60,7 +74,9 @@ const enrichment = {
   tallyMatchesBallots: z
     .boolean()
     .nullable()
-    .describe('Whether all three official counts match participants; null if any count is absent.'),
+    .describe(
+      'Whether all three official counts match participants, yea and nay counted by ballot and paired by the paired flag; null if any count is absent.',
+    ),
   totalCount: z.number().int().nonnegative().describe('Matching ballot count before pagination.'),
   shown: z.number().int().nonnegative().describe('Returned ballot count.'),
   cap: z.number().int().positive().describe('Effective ballot page limit after the per-call cap.'),
@@ -89,7 +105,7 @@ export const getVoteTool = tool('canparl_get_vote', {
       'English province or territory name, or one of the 13 two-letter abbreviations such as ON.',
     ),
     ballot: OptionalStringSchema.describe(
-      'Recorded ballot Yea, Nay, or Paired, case-insensitive; Yes and No are accepted as Yea and Nay.',
+      'Recorded ballot Yea, Nay, or Paired, case-insensitive; Yes and No are accepted as Yea and Nay. Yea and Nay match the ballot cast; Paired matches every ballot with paired true, including a Yea or Nay cast while paired.',
     ),
     personId: optionalFormat(PERSON_ID_FORMAT).describe(
       "Decimal official person ID from canparl_search_members detailLookup or a ballot row; matches this division's recorded participants, including members no longer seated.",
@@ -138,7 +154,17 @@ export const getVoteTool = tool('canparl_get_vote', {
             party: z.string().nullable().describe('Source caucus, or null.'),
             riding: z.string().nullable().describe('Source constituency, or null.'),
             province: z.string().nullable().describe('Source province, or null.'),
-            ballot: z.enum(BALLOTS).describe('Recorded ballot; no inferred nonvoter rows.'),
+            ballot: z
+              .enum(BALLOTS)
+              .describe(
+                'Recorded ballot cast; a member who voted while paired reads Yea or Nay with paired true. No inferred nonvoter rows.',
+              ),
+            paired: z
+              .boolean()
+              .nullable()
+              .describe(
+                'Whether the House lists this participant as paired: true on every Paired ballot and on a Yea or Nay cast while paired, false when the source flag is false, null when a Yea or Nay row omits it.',
+              ),
             url: z.string().describe('Official HTTPS member profile link.'),
           })
           .strict()
@@ -209,11 +235,13 @@ export const getVoteTool = tool('canparl_get_vote', {
         throw ctx.fail('unsupported_vote_session', ...filterFailure(error));
       }
       let ballot: string | null;
+      let province: string | null;
       try {
         ballot =
           normalizeFilter('ballot', input.ballot, (value) =>
             normalizeVocabulary(value, BALLOTS, OFFICIAL_BALLOT_ALIASES),
           ) ?? null;
+        province = normalizeFilter('province', input.province, normalizeProvince) ?? null;
       } catch (error) {
         throw ctx.fail('invalid_ballot_filter', ...filterFailure(error));
       }
@@ -229,7 +257,6 @@ export const getVoteTool = tool('canparl_get_vote', {
       const detail = await official.getVoteParticipants(session, input.number, request);
       provenance.push(...detail.provenance);
       let party: string | null;
-      let province: string | null;
       try {
         const parties = extendVocabulary(
           PARTIES,
@@ -239,12 +266,13 @@ export const getVoteTool = tool('canparl_get_vote', {
           normalizeFilter('party', input.party, (value) =>
             normalizeVocabulary(value, parties, OFFICIAL_PARTY_ALIASES),
           ) ?? null;
-        province = normalizeFilter('province', input.province, normalizeProvince) ?? null;
       } catch (error) {
         throw ctx.fail('invalid_ballot_filter', ...filterFailure(error));
       }
       const groups = new Map<string | null, z.infer<typeof PartyTallySchema>>();
       const counted = { yea: 0, nay: 0, paired: 0 };
+      // As the House counts: yea and nay by the ballot cast, paired by the flag, so a member who
+      // voted while paired counts twice in the tallies and once in total.
       for (const row of detail.data) {
         const group = groups.get(row.party) ?? {
           party: row.party,
@@ -253,10 +281,16 @@ export const getVoteTool = tool('canparl_get_vote', {
           paired: 0,
           total: 0,
         };
-        const key = row.ballot === 'Yea' ? 'yea' : row.ballot === 'Nay' ? 'nay' : 'paired';
-        group[key]++;
+        if (row.ballot !== 'Paired') {
+          const key = row.ballot === 'Yea' ? 'yea' : 'nay';
+          group[key]++;
+          counted[key]++;
+        }
+        if (row.paired) {
+          group.paired++;
+          counted.paired++;
+        }
         group.total++;
-        counted[key]++;
         groups.set(row.party, group);
       }
       const byParty = [...groups.values()].sort((a, b) =>
@@ -265,7 +299,7 @@ export const getVoteTool = tool('canparl_get_vote', {
       const filtered = detail.data
         .filter(
           (row) =>
-            (!ballot || row.ballot === ballot) &&
+            (!ballot || (ballot === 'Paired' ? row.paired === true : row.ballot === ballot)) &&
             (!personId || row.personId === personId) &&
             (!party || row.party === party) &&
             (!province || row.province === province),

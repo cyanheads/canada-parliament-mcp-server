@@ -1,15 +1,17 @@
 /**
  * @fileoverview Exhaustive BMP sweeps of the normalization grammars: the bill-code and postal-code
  * separators, and the accent-, dash-, quote-, and whitespace-insensitive substring filter beside the
- * case-sensitive Greek sigma.
+ * case-sensitive Greek sigma and the apostrophe variants it reads as one.
  * @module tests/fuzz/domain/normalization.test
  */
 import { describe, expect, it } from 'vitest';
 import {
-  includesText,
+  foldText,
   normalizeBillCode,
   normalizePostalCode,
   normalizeText,
+  stripAccents,
+  textMatcher,
 } from '@/domain/normalization.js';
 
 /** Every BMP code point that is not a lone surrogate. */
@@ -77,9 +79,32 @@ describe('accent-, dash-, quote-, and whitespace-insensitive substring filters',
         for (const query of ['Σ', 'σ', 'ς']) {
           if (!plainMatch(value, query)) continue;
           accepted++;
-          if (!includesText(value, query)) misses.push(JSON.stringify([value, query]));
+          if (!textMatcher(query)(value)) misses.push(JSON.stringify([value, query]));
         }
     expect(misses).toEqual([]);
     expect(accepted).toBeGreaterThan(300_000);
+  });
+
+  it('folds every BMP character as before, except that each apostrophe variant reads as a straight one', () => {
+    /** The fold before every apostrophe variant read as `'`: only U+2018 and U+2019 did. */
+    const previousFold = (value: string) =>
+      stripAccents(value.toLocaleLowerCase('en-CA'))
+        .replace(/œ/g, 'oe')
+        .replace(/[‐-―−]/g, '-')
+        .replace(/[‘’]/g, "'")
+        .replace(/[“”]/g, '"')
+        .replace(/\s+/gu, ' ');
+    // U+2018, U+2019, U+201B, U+02BC, U+0060, U+00B4, U+2032, U+FF07.
+    const variants = /[‘’‛ʼ`´′＇]/g;
+    const misses: string[] = [];
+    let changed = 0;
+    for (const c of bmpCharacters())
+      for (const value of [`a${c}b`, `Σ${c}${c}Σ`]) {
+        const before = previousFold(value);
+        if (foldText(value) !== before.replace(variants, "'")) misses.push(JSON.stringify(value));
+        if (foldText(value) !== before) changed++;
+      }
+    expect(misses).toEqual([]);
+    expect(changed).toBeGreaterThanOrEqual(12);
   });
 });

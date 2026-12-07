@@ -13,11 +13,12 @@ import {
   assertRepresentableText,
   clampCount,
   filterFailure,
-  includesText,
+  foldText,
   normalizeBillCode,
   normalizeChamber,
   normalizeDate,
   normalizeFilter,
+  normalizeNameQuery,
   normalizePostalCode,
   normalizeProvince,
   normalizeSession,
@@ -28,6 +29,7 @@ import {
   paginate,
   rejectFilter,
   stripAccents,
+  textMatcher,
   validateDateRange,
   vocabularyKey,
 } from '@/domain/normalization.js';
@@ -58,12 +60,22 @@ function rejection(run: () => unknown): McpError {
 const quoted = (values: readonly string[]) => values.map((value) => `"${value}"`).join(', ');
 /** Text from code points, so combining marks read unambiguously in source. */
 const cp = (...points: number[]) => String.fromCodePoint(...points);
+/** Whether {@link textMatcher} for `query` accepts `value`. */
+const matches = (value: string | null, query: string) => textMatcher(query)(value);
 const BILL_SHAPE =
   'Expected a House or Senate bill code such as C-15, C-15A, or S-1001: C or S, an optional single dash or space, a number without leading zeros, then an optional suffix letter.';
 const SLUG_SHAPE =
   "Expected an OpenParliament politician slug of lowercase letters, digits, and single hyphens, its /politicians/ path, or its OpenParliament profile URL: member.slug from canparl_get_member, a slug from an includeFormer canparl_search_members row, or a current MP's official personId.";
 const POSTAL_SHAPE =
   'Expected a six-character Canadian postal code such as K1A 0A6: letter, digit, letter, an optional single space or dash, then digit, letter, digit.';
+/** Every apostrophe variant the local filters and the historical name query read as `'`, by code point. */
+const APOSTROPHE_VARIANTS = [0x2018, 0x2019, 0x201b, 0x02bc, 0x0060, 0x00b4, 0x2032, 0xff07].map(
+  (point) => [point.toString(16).toUpperCase().padStart(4, '0'), cp(point)] as const,
+);
+/** Every dash the local filters and the historical name query read as `-`, by code point. */
+const DASH_VARIANTS = [0x2010, 0x2011, 0x2012, 0x2013, 0x2014, 0x2015, 0x2212].map(
+  (point) => [point.toString(16).toUpperCase().padStart(4, '0'), cp(point)] as const,
+);
 
 describe('identifier normalization', () => {
   it.each(['45-1', ' 045-01 ', { parliament: 45, session: 1 }])(
@@ -359,6 +371,25 @@ describe('source vocabulary and literal matching', () => {
     expect(() => normalizeChamber('Commons')).toThrow();
     expect(() => normalizeVocabulary('Royal assent', BILL_STATUSES)).toThrow();
   });
+  it.each(APOSTROPHE_VARIANTS)(
+    'resolves vocabulary values written with apostrophe variant U+%s',
+    (_code, apostrophe) => {
+      expect(vocabularyKey(` Private  Member${apostrophe}s Bill `)).toBe("private member's bill");
+      expect(normalizeVocabulary(`private member${apostrophe}s bill`, BILL_TYPES)).toBe(
+        'Private Member’s Bill',
+      );
+      expect(normalizeVocabulary(`PRIVATE MEMBERS${apostrophe} MOTIONS`, VOTE_DOCUMENT_TYPES)).toBe(
+        "Private Members' Motions",
+      );
+    },
+  );
+  it.each([
+    ['an ʻokina', 0x02bb],
+    ['a modifier prime', 0x02b9],
+  ])('keeps %s distinct from an apostrophe in vocabulary values', (_case, point) => {
+    expect(vocabularyKey(`Member${cp(point)}s`)).toBe(`member${cp(point)}s`);
+    expect(() => normalizeVocabulary(`Private Member${cp(point)}s Bill`, BILL_TYPES)).toThrow();
+  });
   it('extends observed vocabulary without rewriting canonical or raw source labels', () => {
     const catalog = ['Private Member’s Bill', 'Agreed To'];
     expect(
@@ -376,9 +407,23 @@ describe('source vocabulary and literal matching', () => {
     expect(OFFICIAL_PARTY_ALIASES).toEqual({ Bloc: 'Bloc Québécois', Green: 'Green Party' });
   });
   it('uses literal Unicode substrings rather than query syntax or fuzzy matches', () => {
-    expect(includesText('Que\u0301bec [a.*]', 'QUÉBEC')).toBe(true);
-    expect(includesText('Quebec abc', 'a.*')).toBe(false);
-    expect(includesText(null, '')).toBe(false);
+    expect(matches('Que\u0301bec [a.*]', 'QUÉBEC')).toBe(true);
+    expect(matches('Quebec abc', 'a.*')).toBe(false);
+    expect(matches(null, '')).toBe(false);
+  });
+  it('tests many values against one query, never matching a null value', () => {
+    const matcher = textMatcher('Loi  sur L’UNITÉ');
+    expect(
+      [
+        "Loi sur l'unité de l'économie canadienne",
+        null,
+        'Loi sur le cadre national',
+        'loi\tsur\r\nl‛unite',
+        '',
+      ].map(matcher),
+    ).toEqual([true, false, false, true, false]);
+    const empty = textMatcher('');
+    expect(['', 'anything', null].map(empty)).toEqual([true, true, false]);
   });
 });
 
@@ -477,7 +522,13 @@ describe('vocabulary matching on combining-mark runs', () => {
   /** Run lengths either side of eight marks, of the twelve-mark entry run, and of its bound. */
   const LENGTHS = [1, 3, 8, 9, 12, 13, 56, 57];
 
-  it('resolves every catalog value, variant, and mark-run insertion as a full keying does', () => {
+  /**
+   * A synchronous sweep: a wall-clock timeout cannot stop it early and only fails a loaded host
+   * after every comparison passed, so it runs with timeout 0, as the timing suites do.
+   */
+  it('resolves every catalog value, variant, and mark-run insertion as a full keying does', {
+    timeout: 0,
+  }, () => {
     let compared = 0;
     let matched = 0;
     const differences: string[] = [];
@@ -533,7 +584,14 @@ describe('vocabulary matching on combining-mark runs', () => {
   );
 });
 
-describe('accent-, dash-, quote-, and whitespace-insensitive substring filters', () => {
+/**
+ * Several cases here are synchronous sweeps: a wall-clock timeout cannot stop one early and only
+ * fails a loaded host after every comparison passed, so the block runs with timeout 0, as the
+ * timing suites do.
+ */
+describe('accent-, dash-, quote-, and whitespace-insensitive substring filters', {
+  timeout: 0,
+}, () => {
   /** The comparison every local text filter made before the fold: NFC and en-CA lowercase. */
   const plainMatch = (value: string, query: string) =>
     normalizeText(value).includes(normalizeText(query));
@@ -580,8 +638,19 @@ describe('accent-, dash-, quote-, and whitespace-insensitive substring filters',
     ['a dotted capital I', 'İstanbul', 'istanbul'],
   ])('matches %s that the plain comparison missed', (_case, value, query) => {
     expect(plainMatch(value, query)).toBe(false);
-    expect(includesText(value, query)).toBe(true);
+    expect(matches(value, query)).toBe(true);
   });
+
+  it.each(APOSTROPHE_VARIANTS)(
+    'matches a straight apostrophe and apostrophe variant U+%s in either direction',
+    (_code, apostrophe) => {
+      const pasted = `d${apostrophe}Entremont`;
+      expect(plainMatch("Chris d'Entremont", pasted)).toBe(false);
+      expect(matches("Chris d'Entremont", pasted)).toBe(true);
+      expect(matches(`Chris ${pasted}`, "d'entremont")).toBe(true);
+      expect(matches(`Chris ${pasted}`, 'd’Entremont')).toBe(true);
+    },
+  );
 
   it.each([
     ['guillemets for straight quotes', '«flotte»', '"flotte"'],
@@ -589,11 +658,11 @@ describe('accent-, dash-, quote-, and whitespace-insensitive substring filters',
     ['ss for ß', 'ß', 'ss'],
     ['fi for the ﬁ compatibility ligature', 'ﬁscal', 'fiscal'],
     ['2 for a superscript two', 'x²', 'x2'],
-    ['an apostrophe for a prime or a modifier letter', 'Canada′s Canadaʼs', "Canada's"],
+    ['an apostrophe for an ʻokina or a modifier prime', 'Hawaiʻi Canadaʹs', "'"],
     ['a hyphen for an underscore, tilde, or period', 'C_4 C~4 C.4', 'C-4'],
     ['a different base letter', 'Beauséjour', 'Beausijour'],
   ])('keeps %s distinct', (_case, value, query) => {
-    expect(includesText(value, query)).toBe(false);
+    expect(matches(value, query)).toBe(false);
   });
 
   it('strips combining marks after canonical decomposition, leaving bases decomposed', () => {
@@ -626,7 +695,7 @@ describe('accent-, dash-, quote-, and whitespace-insensitive substring filters',
             for (const [index, value] of values.entries()) {
               if (!plainValues[index]?.includes(plainQuery)) continue;
               accepted++;
-              if (!includesText(value, query)) misses.push(`${JSON.stringify(query)} in ${value}`);
+              if (!matches(value, query)) misses.push(`${JSON.stringify(query)} in ${value}`);
             }
           }
     return { accepted, misses };
@@ -652,12 +721,122 @@ describe('accent-, dash-, quote-, and whitespace-insensitive substring filters',
     expect(accepted).toBeGreaterThan(10_000);
   });
 
+  /** The fold before every apostrophe variant read as `'`: only U+2018 and U+2019 did. */
+  const previousFold = (value: string) =>
+    stripAccents(value.toLocaleLowerCase('en-CA'))
+      .replace(/œ/g, 'oe')
+      .replace(/[‐-―−]/g, '-')
+      .replace(/[‘’]/g, "'")
+      .replace(/[“”]/g, '"')
+      .replace(/\s+/gu, ' ');
+  /** Values and queries of the cases above, plus a name and title holding each apostrophe variant. */
+  const FOLD_CASES = [
+    ...REAL,
+    'Mélanie Joly Regina—Lewvan l’œuvre Loi sur  les Indiens Bill C‑4, An Act Law–Civil −1',
+    '“I always try” ȩ́té İstanbul «flotte» æ ß ﬁscal x² Hawaiʻi Canadaʹs C_4 C~4 C.4',
+    ...APOSTROPHE_VARIANTS.flatMap(([, apostrophe]) => [
+      `Chris d${apostrophe}Entremont`,
+      `Loi sur l${apostrophe}unité de l${apostrophe}ÉCONOMIE`,
+    ]),
+  ];
+
+  it('folds as before except that every apostrophe variant reads as a straight one', () => {
+    const variants = new RegExp(`[${APOSTROPHE_VARIANTS.map(([, a]) => a).join('')}]`, 'g');
+    for (const value of FOLD_CASES)
+      for (const form of [value, value.toUpperCase(), value.normalize('NFD')])
+        expect(foldText(form)).toBe(previousFold(form).replace(variants, "'"));
+  });
+
+  it('still matches every substring of the fold cases the previous fold matched', () => {
+    const before = FOLD_CASES.map(previousFold);
+    const misses: string[] = [];
+    let accepted = 0;
+    for (const source of FOLD_CASES)
+      for (const variant of [source, source.toUpperCase(), source.normalize('NFD')])
+        for (let start = 0; start < variant.length; start++)
+          for (const length of [1, 2, 5, 13]) {
+            if (start + length > variant.length) break;
+            const query = variant.slice(start, start + length);
+            const folded = previousFold(query);
+            for (const [index, value] of FOLD_CASES.entries()) {
+              if (!before[index]?.includes(folded)) continue;
+              accepted++;
+              if (!matches(value, query)) misses.push(`${JSON.stringify(query)} in ${value}`);
+            }
+          }
+    expect(misses).toEqual([]);
+    expect(accepted).toBeGreaterThan(50_000);
+  });
+
+  it('answers each value as folding the query beside that value does', () => {
+    const differences: string[] = [];
+    let compared = 0;
+    let matched = 0;
+    for (const source of FOLD_CASES)
+      for (const variant of [source, source.toUpperCase(), source.normalize('NFD')])
+        for (let start = 0; start < variant.length; start += 5) {
+          const query = variant.slice(start, start + 9);
+          const matcher = textMatcher(query);
+          for (const value of [...FOLD_CASES, null]) {
+            const expected = value !== null && foldText(value).includes(foldText(query));
+            if (matcher(value) !== expected)
+              differences.push(`${JSON.stringify(query)} in ${value}`);
+            compared++;
+            if (expected) matched++;
+          }
+        }
+    expect(differences).toEqual([]);
+    expect(compared).toBeGreaterThan(30_000);
+    expect(matched).toBeGreaterThan(3_000);
+  });
+
   it.each([
     [`u${cp(0x0903)}Σ`, 'Σ'],
     [`uΣ${cp(0x0903)}a`, 'ς'],
   ])('still matches %j for %j, as the plain comparison did', (value, query) => {
     expect(plainMatch(value, query)).toBe(true);
-    expect(includesText(value, query)).toBe(true);
+    expect(matches(value, query)).toBe(true);
+  });
+});
+
+describe('historical name queries', () => {
+  it.each(APOSTROPHE_VARIANTS)('reads apostrophe variant U+%s as a straight one', (_code, a) =>
+    expect(normalizeNameQuery(`d${a}Entremont`)).toBe("d'Entremont"),
+  );
+  it.each(DASH_VARIANTS)('reads dash U+%s as a hyphen-minus', (_code, dash) =>
+    expect(normalizeNameQuery(`Fancy${dash}Landry`)).toBe('Fancy-Landry'),
+  );
+  it.each([
+    ['two spaces', 'Stephen  Harper'],
+    ['a tab', 'Stephen\tHarper'],
+    ['a no-break space', `Stephen${cp(0xa0)}Harper`],
+    ['an em space beside a narrow no-break space', `Stephen${cp(0x2003, 0x202f)}Harper`],
+    ['an ideographic space', `Stephen${cp(0x3000)}Harper`],
+    ['a line break', 'Stephen\r\nHarper'],
+    ['surrounding whitespace', `${cp(0xa0)} Stephen Harper\t${cp(0xfeff)}`],
+  ])('reads %s as one space, trimmed', (_case, input) =>
+    expect(normalizeNameQuery(input)).toBe('Stephen Harper'),
+  );
+  it('composes decomposed accents into the recorded form', () => {
+    expect(normalizeNameQuery(`Jean Chre${cp(0x0301)}tien`)).toBe('Jean Chrétien');
+    expect(normalizeNameQuery(`O${cp(0x0301)}’Neill${cp(0x2011)}Gordon`)).toBe("Ó'Neill-Gordon");
+  });
+  it.each([
+    ['lowercase', 'harper'],
+    ['an unaccented spelling', 'Chretien'],
+    ['an ʻokina and a modifier prime', `Ka${cp(0x02bb)}iu Canada${cp(0x02b9)}s`],
+    ['curly and straight double quotes', '“Bud” "Bud" Bradley'],
+    ['a zero-width space', `Har${cp(0x200b)}per`],
+    ['an underscore, tilde, and period', 'J._Doe~X'],
+  ])('keeps %s as written', (_case, input) => expect(normalizeNameQuery(input)).toBe(input));
+  it('composes combining-mark runs of up to eight and leaves a longer run uncomposed', () => {
+    const acute = cp(0x0301);
+    expect(normalizeNameQuery(`Le${acute.repeat(8)}’s${cp(0xa0)}Name`)).toBe(
+      `Lé${acute.repeat(7)}'s Name`,
+    );
+    expect(normalizeNameQuery(`Le${acute.repeat(9)}’s${cp(0xa0)}Name`)).toBe(
+      `Le${acute.repeat(9)}'s Name`,
+    );
   });
 });
 
@@ -765,6 +944,8 @@ describe('civil dates and exact pagination', () => {
 
 /** Input sizes for the timing suites, which set `timeout: 0` (see `cpu-timing.ts`). */
 const sizes = [5_000, 10_000, 20_000, 40_000, 80_000, 160_000, 320_000];
+/** One of each apostrophe variant. */
+const APOSTROPHE_RUN = APOSTROPHE_VARIANTS.map(([, apostrophe]) => apostrophe).join('');
 
 describe('bill-code grammar timing', { timeout: 0 }, () => {
   it.each([
@@ -817,7 +998,7 @@ describe('postal-code grammar timing', { timeout: 0 }, () => {
   });
 });
 
-/** The substring fold runs in time linear in the value's length on every shape below. */
+/** The substring filter runs in time linear in its values' and query's length on every shape below. */
 describe('substring fold timing', { timeout: 0 }, () => {
   it.each([
     ['one long line ending in a break', (n: number) => `${'§1 x'.repeat(n / 4)}\ny`],
@@ -830,9 +1011,53 @@ describe('substring fold timing', { timeout: 0 }, () => {
     ['alternating combining-mark classes', (n: number) => `e${'̧́'.repeat(n / 2)}`],
     ['a mixed whitespace run', (n: number) => `a${' \t '.repeat(n / 3)}b`],
     ['a dash run', (n: number) => '—-‑−'.repeat(n / 4)],
+    ['an apostrophe run', (n: number) => APOSTROPHE_RUN.repeat(n / 8)],
     ['decomposing letters', (n: number) => 'ǖÉœ'.repeat(n / 3)],
   ])('stays linear on %s', (_shape, build) => {
-    expectLinearCpu((input) => includesText(input, 'x'), build, sizes);
+    expectLinearCpu((input) => matches(input, 'x'), build, sizes);
+  });
+  it('stays linear in the rows and the query', () => {
+    expectLinearCpu(
+      ({ rows, query }: { rows: string[]; query: string }) => rows.filter(textMatcher(query)),
+      (n: number) => ({
+        rows: Array.from({ length: n / 64 }, () => 'Loi sur l’unité'),
+        query: 'Loi sur l’unité '.repeat(n / 16),
+      }),
+      sizes,
+    );
+  });
+});
+
+/** The historical name query normalizes in time linear in the value's length on every shape below. */
+describe('historical name query timing', { timeout: 0 }, () => {
+  it.each([
+    ['one long line ending in a break', (n: number) => `${'§1 x'.repeat(n / 4)}\ny`],
+    ['breaks throughout', (n: number) => '  \r\n'.repeat(n / 4)],
+    ['one combining mark repeated', (n: number) => `e${cp(0x0301).repeat(n - 1)}`],
+    [
+      'combining marks in descending class order',
+      (n: number) => `e${cp(0x0301).repeat(n / 2)}${cp(0x0327).repeat(n / 2)}`,
+    ],
+    ['alternating combining-mark classes', (n: number) => `e${cp(0x0327, 0x0301).repeat(n / 2)}`],
+    [
+      'a decomposing combining mark repeated',
+      (n: number) => `${cp(0x0f40)}${cp(0x0f73).repeat(n - 1)}`,
+    ],
+    [
+      'eight alternating-class marks between letters',
+      (n: number) => `e${cp(0x0327, 0x0301).repeat(4)}`.repeat(n / 9),
+    ],
+    [
+      'eight decomposing marks between letters',
+      (n: number) => `${cp(0x0f40)}${cp(0x0f73).repeat(8)}`.repeat(n / 9),
+    ],
+    ['decomposed accents throughout', (n: number) => `e${cp(0x0301)}`.repeat(n / 2)],
+    ['conjoining jamo', (n: number) => cp(0x1100, 0x1161, 0x11a8).repeat(n / 3)],
+    ['a mixed whitespace run', (n: number) => `a${` \t${cp(0xa0, 0x3000)}`.repeat(n / 4)}b`],
+    ['a dash run', (n: number) => '—-‑−'.repeat(n / 4)],
+    ['an apostrophe run', (n: number) => APOSTROPHE_RUN.repeat(n / 8)],
+  ])('stays linear on %s', (_shape, build) => {
+    expectLinearCpu(normalizeNameQuery, build, sizes);
   });
 });
 
@@ -868,6 +1093,7 @@ describe('vocabulary matching timing', { timeout: 0 }, () => {
     ],
     ['eight-mark runs between letters', eightMarkRuns],
     ['a mixed whitespace run', (n: number) => `a${' \t '.repeat(n / 3)}b`],
+    ['an apostrophe run', (n: number) => APOSTROPHE_RUN.repeat(n / 8)],
   ])('keeps party matching linear on %s', (_shape, build) => {
     expectLinear((value) => normalizeVocabulary(value, PARTIES, OFFICIAL_PARTY_ALIASES), build);
   });

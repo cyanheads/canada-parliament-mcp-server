@@ -11,6 +11,12 @@ import {
   type FilterRejection,
 } from '../fixtures/filter-rejection.js';
 import {
+  currentListUrl,
+  realCrosswalkRoster,
+  realCurrentList,
+  routeCapturedMember,
+} from '../fixtures/member-tools/crosswalk.js';
+import {
   actor,
   collection,
   failure,
@@ -52,7 +58,12 @@ describe('canparl_get_member production contract', () => {
       respond: new Response(collection('ArrayOfMemberOfParliament', 'MemberOfParliament', rows)),
     });
   const surnamePage = `${origin}/politicians/?limit=4&offset=0&include=all&family_name=Example`;
+  /**
+   * River Example's name tiers; the captured current list, read once they verify no profile, holds
+   * no row for the synthetic riding.
+   */
   const candidates = (rows: unknown[], next: number | null = null) => {
+    http.route({ match: currentListUrl, respond: () => Response.json(realCurrentList()) });
     if (rows.length === 0 && next === null)
       page(
         http,
@@ -351,11 +362,15 @@ describe('canparl_get_member production contract', () => {
         recentVotes: { status: 'available', items: [], limit: 10, failure: null },
         notice: expect.stringContaining('No verified OpenParliament match'),
       });
+      // Two verified candidates stay ambiguous; every other scenario also reads the current list.
+      const listRead = scenario !== 'multiple';
       expect(http.calls).toHaveLength(
         3 +
           (['four', 'continuation'].includes(scenario) ? 0 : count) +
-          (scenario === 'none' ? 1 : 0),
+          (scenario === 'none' ? 1 : 0) +
+          Number(listRead),
       );
+      expect(http.calls.some((c) => c.request.url === currentListUrl)).toBe(listRead);
     },
   );
   it.each([true, false, null])(
@@ -836,7 +851,12 @@ describe('canparl_get_member production contract', () => {
       member: { slug: null },
       openParliament: { status: 'unavailable' },
     });
-    expect(http.calls).toHaveLength(3);
+    expect(http.calls.map((c) => c.request.url)).toEqual([
+      rosterUrl,
+      `${origin}/politicians/?limit=4&offset=0&include=all&name=River+Example`,
+      `${origin}${actor}`,
+      currentListUrl,
+    ]);
   });
   it('returns a real profile whose one link is http, relayed as published and rendered as text', async () => {
     json(http, '/politicians/lawrence-cannon/', lawrenceCannon());
@@ -995,8 +1015,69 @@ describe('canparl_get_member production contract', () => {
       ],
       notice: expect.stringContaining('No verified OpenParliament match'),
     });
-    expect(http.calls).toHaveLength(3);
+    expect(http.calls.map((c) => c.request.url)).toEqual([
+      rosterUrl,
+      `${origin}/politicians/?limit=4&offset=0&include=all&name=River+Example`,
+      surnamePage,
+      currentListUrl,
+    ]);
   });
+  it('reports a rate-limited current-list read as a retryable openParliament failure', async () => {
+    roster([rawPerson(2897)]);
+    const namePage = page(
+      http,
+      '/politicians/',
+      { limit: 4, offset: 0, include: 'all', name: 'River Example' },
+      [],
+    );
+    page(
+      http,
+      '/politicians/',
+      { limit: 4, offset: 0, include: 'all', family_name: 'Example' },
+      [],
+    );
+    http.route({ match: currentListUrl, respond: () => new Response('', { status: 429 }) });
+    const data = parity(await call({ personId: '2897', ...disabled }), getMemberTool);
+    expect(data).toMatchObject({
+      member: { personId: '2897', slug: null, current: true },
+      openParliament: { status: 'unavailable', reason: 'enrichment_unavailable' },
+      unavailable: [
+        {
+          section: 'openParliament',
+          failure: { code: 'RateLimited', reason: 'enrichment_unavailable', retryable: true },
+        },
+      ],
+    });
+    expect(http.calls.map((c) => c.request.url)).toEqual([
+      rosterUrl,
+      namePage,
+      surnamePage,
+      currentListUrl,
+      currentListUrl,
+      currentListUrl,
+    ]);
+  });
+  it.each([{ personId: '71902' }, { slug: '71902' }])(
+    'crosswalks the captured Michelle Rempel Garner through her riding on the current list for %j',
+    async (input) => {
+      http.route({ match: rosterUrl, respond: () => new Response(realCrosswalkRoster()) });
+      http.route({ match: currentListUrl, respond: () => Response.json(realCurrentList()) });
+      const sequence = routeCapturedMember(http, '71902');
+      const data = parity(await call({ ...input, ...disabled }), getMemberTool);
+      expect(data).toMatchObject({
+        member: {
+          personId: '71902',
+          name: 'Michelle Rempel Garner',
+          slug: 'michelle-rempel',
+          current: true,
+        },
+        openParliament: { status: 'available', reason: null },
+        appliedFilters: { personId: '71902', slug: null },
+        unavailable: [],
+      });
+      expect(http.calls.map((c) => c.request.url)).toEqual([rosterUrl, ...sequence]);
+    },
+  );
   it('reads the roster once, before OpenParliament, for a numeric slug and reuses it for currentness', async () => {
     roster();
     allParliaments();
@@ -1248,6 +1329,7 @@ describe('canparl_get_member production contract', () => {
       url: division(179),
       source: 'ourcommons',
       officialBallot: 'Yea',
+      officialPaired: false,
       billCode: null,
       result: 'Negatived',
       yeas: 153,
@@ -1265,6 +1347,7 @@ describe('canparl_get_member production contract', () => {
       url: division(178),
       source: 'ourcommons',
       officialBallot: 'Nay',
+      officialPaired: false,
       billCode: 'C-39',
       result: 'Agreed To',
       yeas: 296,
@@ -1392,6 +1475,7 @@ describe('canparl_get_member production contract', () => {
           rosterUrl,
           namePage,
           surnamePage,
+          currentListUrl,
           memberVotesUrl('2897'),
         ]);
       },
@@ -1512,6 +1596,7 @@ describe('canparl_get_member production contract', () => {
         url: division(196),
         source: 'ourcommons',
         officialBallot: 'Yea',
+        officialPaired: false,
         billCode: null,
         result: 'Agreed To',
         yeas: 162,
@@ -1595,6 +1680,7 @@ describe('canparl_get_member production contract', () => {
         url: 'https://www.ourcommons.ca/Members/en/votes/44/1/925',
         source: 'ourcommons',
         officialBallot: 'Yea',
+        officialPaired: false,
         billCode: null,
         result: 'Agreed To',
         yeas: 328,
@@ -1607,6 +1693,7 @@ describe('canparl_get_member production contract', () => {
         rosterUrl,
         namePage,
         surnamePage,
+        currentListUrl,
         votePicker,
         memberVotesUrl('2897', '44-1'),
       ]);
@@ -1621,16 +1708,98 @@ describe('canparl_get_member production contract', () => {
         getMemberTool,
       );
       expect(
-        (data.recentVotes as Section).items.map(({ number, ballot, officialBallot, billCode }) => ({
+        (data.recentVotes as Section).items.map(
+          ({ number, ballot, officialBallot, officialPaired, billCode }) => ({
+            number,
+            ballot,
+            officialBallot,
+            officialPaired,
+            billCode,
+          }),
+        ),
+      ).toEqual([
+        {
+          number: 54,
+          ballot: 'Paired',
+          officialBallot: 'Paired',
+          officialPaired: true,
+          billCode: null,
+        },
+        {
+          number: 53,
+          ballot: 'Paired',
+          officialBallot: 'Paired',
+          officialPaired: true,
+          billCode: 'C-15',
+        },
+        {
+          number: 52,
+          ballot: 'Yes',
+          officialBallot: 'Yea',
+          officialPaired: false,
+          billCode: 'C-241',
+        },
+      ]);
+    });
+    it('reads a member who voted while paired as the ballot cast with officialPaired true', async () => {
+      sessions();
+      roster([rawPerson(89139)]);
+      candidates([]);
+      memberVotes('89139', realMemberVotes('89139-44-1'), '44-1');
+      const data = parity(
+        await call({ personId: '89139', sponsoredBills: 0, votesSession: '44-1', recentVotes: 5 }),
+        getMemberTool,
+      );
+      expect(data.recentVotes).toMatchObject({
+        status: 'available',
+        total: 5,
+        nextOffset: null,
+        hasMore: false,
+        failure: null,
+      });
+      const items = (data.recentVotes as Section).items;
+      expect(
+        items.map(({ number, ballot, officialBallot, officialPaired }) => [
           number,
           ballot,
           officialBallot,
-          billCode,
-        })),
+          officialPaired,
+        ]),
       ).toEqual([
-        { number: 54, ballot: 'Paired', officialBallot: 'Paired', billCode: null },
-        { number: 53, ballot: 'Paired', officialBallot: 'Paired', billCode: 'C-15' },
-        { number: 52, ballot: 'Yes', officialBallot: 'Yea', billCode: 'C-241' },
+        [324, 'No', 'Nay', false],
+        [323, 'Yes', 'Yea', true],
+        [322, 'Yes', 'Yea', true],
+        [321, 'No', 'Nay', true],
+        [320, 'Paired', 'Paired', true],
+      ]);
+      expect(items[1]).toEqual({
+        session: '44-1',
+        number: 323,
+        date: '2023-05-15',
+        subject:
+          '3rd reading and adoption of Bill C-13, An Act to amend the Official Languages Act, to enact the Use of French in Federally Regulated Private Businesses Act and to make related amendments to other Acts',
+        ballot: 'Yes',
+        url: 'https://www.ourcommons.ca/Members/en/votes/44/1/323',
+        source: 'ourcommons',
+        officialBallot: 'Yea',
+        officialPaired: true,
+        billCode: 'C-13',
+        result: 'Agreed To',
+        yeas: 301,
+        nays: 1,
+        paired: 14,
+        documentType: 'Legislative Process',
+      });
+      expect(data).toMatchObject({ appliedFilters: { votesSession: '44-1' } });
+    });
+    it('reads an official Yea row that omits its paired flag as officialPaired null', async () => {
+      officialOnly(realMemberVotes('2897-45-1').replace('<IsVotePaired>false</IsVotePaired>', ''));
+      const data = parity(
+        await call({ personId: '2897', sponsoredBills: 0, recentVotes: 1 }),
+        getMemberTool,
+      );
+      expect((data.recentVotes as Section).items).toEqual([
+        { ...official179, officialPaired: null },
       ]);
     });
     it('fails a votesSession absent from the divisions picker before reading ballots', async () => {
@@ -1649,6 +1818,7 @@ describe('canparl_get_member production contract', () => {
         rosterUrl,
         namePage,
         surnamePage,
+        currentListUrl,
         votePicker,
       ]);
     });
@@ -1772,6 +1942,7 @@ describe('canparl_get_member production contract', () => {
         rosterUrl,
         namePage,
         surnamePage,
+        currentListUrl,
         memberVotesUrl('2897'),
       ]);
     });
@@ -1797,6 +1968,7 @@ describe('canparl_get_member production contract', () => {
           url: 'https://openparliament.ca/votes/45-1/1/',
           source: 'openparliament',
           officialBallot: null,
+          officialPaired: null,
           billCode: null,
           result: 'Passed',
           yeas: 162,
@@ -1907,6 +2079,7 @@ describe('canparl_get_member production contract', () => {
           url: 'https://www.ourcommons.ca/Members/en/votes/38/1/190',
           source: 'ourcommons',
           officialBallot: 'Yea',
+          officialPaired: false,
           billCode: null,
           result: 'Agreed To',
           yeas: 171,
@@ -1983,6 +2156,12 @@ describe('canparl_get_member production contract', () => {
         { limit: 4, offset: 0, include: 'all', family_name: 'Albas' },
         [],
       );
+      // A sitting member's empty name tiers read the current list; this one lists no one.
+      http.route({
+        match: currentListUrl,
+        respond: () =>
+          Response.json({ objects: [], pagination: { offset: 0, limit: 500, next_url: null } }),
+      });
       const data = parity(await call({ personId: '72029', ...disabled }), getMemberTool);
       expect(data).toMatchObject({
         member: {
@@ -1993,7 +2172,7 @@ describe('canparl_get_member production contract', () => {
           to: null,
         },
       });
-      expect(urls()).toEqual([rosterUrl, namePage, surname]);
+      expect(urls()).toEqual([rosterUrl, namePage, surname, currentListUrl]);
     });
     it('keeps a digit-only slug equal to a former personId as an OpenParliament ID', async () => {
       rosters();

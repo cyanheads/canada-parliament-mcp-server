@@ -28,6 +28,12 @@ import {
   assertFilterRejection,
   type FilterRejection,
 } from '../fixtures/filter-rejection.js';
+import {
+  currentListUrl,
+  realCrosswalkRoster,
+  realCurrentList,
+  routeCapturedMember,
+} from '../fixtures/member-tools/crosswalk.js';
 import { parliamentRosterUrl, realRoster } from '../fixtures/member-tools/harness.js';
 import { collection, rawPerson, rosterUrl } from '../fixtures/vote-tools/harness.js';
 
@@ -228,19 +234,35 @@ describe('canparl_search_bills production contract', () => {
       { name: 'First reading', chamber: 'House' },
     ]);
   });
-  it('reports list royal assent values as the UTC instants of their Ottawa clocks', async () => {
+  it('reports list royal assent values as the UTC instants of their Ottawa clocks, each beside that clock’s day', async () => {
     feed([
       rawBill('C-15', { ReceivedRoyalAssentDateTime: '2026-03-26T06:50:00-04:00' }),
       rawBill('C-2', { ReceivedRoyalAssentDateTime: '1997-12-17T19:00:00-05:00' }),
+      rawBill('C-12', { ReceivedRoyalAssentDateTime: '2026-03-26T16:00:00-04:00' }),
+      rawBill('C-20', { ReceivedRoyalAssentDateTime: '2026-03-26T10:50:00' }),
+      rawBill('C-21'),
     ]);
     const reply = await call({ session: '45-1' });
     check(reply);
-    expect(reply.structuredContent).toMatchObject({
-      bills: [
-        { billCode: 'C-2', royalAssentDate: '1997-12-18T05:00:00Z' },
-        { billCode: 'C-15', royalAssentDate: '2026-03-26T14:50:00Z' },
-      ],
-    });
+    const bills = (reply.structuredContent as { bills: Record<string, unknown>[] }).bills;
+    expect(
+      bills.map(({ billCode, royalAssentDate, royalAssentOttawaDate }) => [
+        billCode,
+        royalAssentDate,
+        royalAssentOttawaDate,
+      ]),
+    ).toEqual([
+      // Ottawa midnight, which the list writes as the previous evening.
+      ['C-2', '1997-12-18T05:00:00Z', '1997-12-18'],
+      // An evening assent whose UTC instant falls on the next day.
+      ['C-12', '2026-03-27T00:00:00Z', '2026-03-26'],
+      ['C-15', '2026-03-26T14:50:00Z', '2026-03-26'],
+      // An offset-less list clock states no zone, so it is relayed without a date.
+      ['C-20', '2026-03-26T10:50:00', null],
+      ['C-21', null, null],
+    ]);
+    const body = reply.content[0]?.type === 'text' ? reply.content[0].text : '';
+    expect(body).toContain('royalAssentOttawaDate: 1997-12-18');
   });
   it('applies every filter together, aliases values, and computes totals before slicing', async () => {
     feed();
@@ -501,19 +523,32 @@ describe('canparl_search_bills production contract', () => {
       expect(ids).toEqual(Array.from({ length: 150 }, (_, i) => `C-${i + 1}`));
     },
   );
-  it.each([
-    { originatingChamber: 'Assembly' },
-    { billType: 'not a known type' },
-    { status: 'imaginary stage' },
-  ])('returns declared filter recovery for %j', async (input) => {
-    feed();
-    assertError(
-      await call({ session: '45-1', ...input }),
-      'invalid_bill_filter',
-      JsonRpcErrorCode.ValidationError,
-      hint,
+  it('reads a billType written with a modifier letter apostrophe as the official label', async () => {
+    feed([...rows, rawBill('C-201', { BillDocumentTypeNameEn: 'Private Member’s Bill' })]);
+    const data = check(
+      await call({
+        session: '45-1',
+        billType: `private member${String.fromCodePoint(0x02bc)}s bill`,
+      }),
     );
+    expect(data).toMatchObject({
+      total: 1,
+      bills: [{ billCode: 'C-201', billType: 'Private Member’s Bill' }],
+      appliedFilters: { billType: 'Private Member’s Bill' },
+    });
   });
+  it.each([{ billType: 'not a known type' }, { status: 'imaginary stage' }])(
+    'returns declared filter recovery for %j',
+    async (input) => {
+      feed();
+      assertError(
+        await call({ session: '45-1', ...input }),
+        'invalid_bill_filter',
+        JsonRpcErrorCode.ValidationError,
+        hint,
+      );
+    },
+  );
   it.each(['C-0', 'Q-77777'])(
     'rejects billCode %j by its advertised format before any request',
     async (billCode) => {
@@ -528,14 +563,6 @@ describe('canparl_search_bills production contract', () => {
     },
   );
   it.each<[Record<string, string>, FilterRejection]>([
-    [
-      { originatingChamber: 'Zz Assembly' },
-      {
-        field: 'originatingChamber',
-        rejected: 'Zz Assembly',
-        allowed: ['House', 'House of Commons', 'Senate'],
-      },
-    ],
     [
       { billType: 'zz unknown type' },
       {
@@ -552,28 +579,52 @@ describe('canparl_search_bills production contract', () => {
         allowed: [...BILL_STATUSES, 'Historical synthetic stage'],
       },
     ],
-    [
-      { sponsor: 'Justin Trudeau' },
-      {
-        field: 'sponsor',
-        rejected: 'Justin Trudeau',
-        shape: 'Expected an OpenParliament politician slug',
-      },
-    ],
-    [
-      { sponsor: 'https://' },
-      {
-        field: 'sponsor',
-        rejected: 'https://',
-        shape: 'Expected an OpenParliament politician slug',
-      },
-    ],
   ])('names the rejected field and what it accepts for %j', async (input, expected) => {
     feed();
     const result = await call({ session: '45-1', ...input });
     assertError(result, 'invalid_bill_filter', JsonRpcErrorCode.ValidationError, hint);
     assertFilterRejection(result, expected);
     expect(http.calls.some((c) => c.request.url.includes('openparliament'))).toBe(false);
+  });
+  const chambers = ['House', 'House of Commons', 'Senate'];
+  const slugShape = 'Expected an OpenParliament politician slug';
+  const inputRejections: [Record<string, string>, FilterRejection][] = [
+    [
+      { originatingChamber: 'Assembly' },
+      { field: 'originatingChamber', rejected: 'Assembly', allowed: chambers },
+    ],
+    [
+      { originatingChamber: 'Mars' },
+      { field: 'originatingChamber', rejected: 'Mars', allowed: chambers },
+    ],
+    [
+      { sponsor: 'Justin Trudeau' },
+      { field: 'sponsor', rejected: 'Justin Trudeau', shape: slugShape },
+    ],
+    [{ sponsor: 'https://' }, { field: 'sponsor', rejected: 'https://', shape: slugShape }],
+    [{ sponsor: 'Not A Slug!' }, { field: 'sponsor', rejected: 'Not A Slug!', shape: slugShape }],
+    [
+      { originatingChamber: 'Zz Assembly', billType: 'zz unknown type' },
+      { field: 'originatingChamber', rejected: 'Zz Assembly', allowed: chambers },
+    ],
+    [
+      { sponsor: 'Not A Slug!', status: 'imaginary stage' },
+      { field: 'sponsor', rejected: 'Not A Slug!', shape: slugShape },
+    ],
+  ];
+  it.each<[string, Record<string, unknown>]>([
+    ['a listed session', { session: '45-1' }],
+    ['an omitted session', {}],
+    ['a session absent from the index', { session: '99-1' }],
+  ])('rejects chamber and sponsor shapes before any request for %s', async (_case, session) => {
+    http.route({ match: current, respond: Response.json([rawBill()]) });
+    feed();
+    for (const [input, expected] of inputRejections) {
+      const result = await call({ ...session, ...input });
+      assertError(result, 'invalid_bill_filter', JsonRpcErrorCode.ValidationError, hint);
+      assertFilterRejection(result, expected);
+    }
+    expect(http.calls).toHaveLength(0);
   });
   it('returns declared unknown-session recovery without requesting its feed', async () => {
     const result = await call({ session: '46-1' });
@@ -907,6 +958,42 @@ describe('canparl_search_bills sponsor identity', () => {
       "MP OpenParliament slug or politician path/HTTPS URL (member.slug from canparl_get_member, or an includeFormer canparl_search_members row), or a current MP's official personId; Senators are not indexed. A digit-only value equal to a current personId, or its /politicians/<digits>/ path or profile URL, is read as that personId. Any other digit-only value is an OpenParliament ID; a notice names the former MP whose personId it also is.",
     );
   });
+  it('fails with the source failure, not sponsor_not_found, when the current-list read is unavailable', async () => {
+    roster(2897);
+    candidates([]);
+    const surnamePage = `${api}/politicians/?limit=4&offset=0&include=all&family_name=Example`;
+    http.route(
+      {
+        match: surnamePage,
+        respond: Response.json({
+          objects: [],
+          pagination: { offset: 0, limit: 4, next_url: null },
+        }),
+      },
+      { match: currentListUrl, respond: () => new Response('', { status: 503 }) },
+    );
+    const pending = runToolContract(searchBillsTool, { session: '45-1', sponsor: '2897' });
+    await vi.advanceTimersByTimeAsync(44_000);
+    const result = await pending;
+    expect(result.isError).toBe(true);
+    const { error } = result.structuredContent as {
+      error: { code: number; data: Record<string, unknown> };
+    };
+    expect(error).toMatchObject({
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      data: { status: 503, retryAttempts: 3 },
+    });
+    expect(error.data.reason).toBeUndefined();
+    expect(error.data.retryable).not.toBe(false);
+    expect(JSON.stringify(result.content)).not.toContain('not retryable');
+    expect(urls().filter((url) => new URL(url).origin === api)).toEqual([
+      namePage,
+      surnamePage,
+      currentListUrl,
+      currentListUrl,
+      currentListUrl,
+    ]);
+  });
   it.each([
     ['no candidate', [] as string[]],
     ['an unverified candidate', [river]],
@@ -925,6 +1012,8 @@ describe('canparl_search_bills sponsor identity', () => {
           }),
         });
       politician(river, { other_info: { parl_mp_id: ['1'] } });
+      // The captured current list holds no row for the synthetic riding.
+      http.route({ match: currentListUrl, respond: () => Response.json(realCurrentList()) });
       assertError(
         await call({ sponsor: '2897' }),
         'sponsor_not_found',
@@ -935,9 +1024,26 @@ describe('canparl_search_bills sponsor identity', () => {
         namePage,
         ...(!paths.length ? [surnamePage] : []),
         ...paths.map((path) => `${api}${path}`),
+        currentListUrl,
       ]);
     },
   );
+  it('filters by the captured Amanpreet Gill, verified through his riding on the current list', async () => {
+    http.route({ match: rosterUrl, respond: () => new Response(realCrosswalkRoster()) });
+    http.route({ match: currentListUrl, respond: () => Response.json(realCurrentList()) });
+    const sequence = routeCapturedMember(http, '123418');
+    indexed('/politicians/amanpreet-gill/', [['C-10']]);
+    expect(contract(await call({ sponsor: '123418' }))).toMatchObject({
+      total: 1,
+      bills: [{ billCode: 'C-10' }],
+      appliedFilters: { sponsor: 'amanpreet-gill', sponsorName: 'Amanpreet S. Gill' },
+    });
+    expect(urls().filter((url) => new URL(url).origin === api || url === rosterUrl)).toEqual([
+      rosterUrl,
+      ...sequence,
+      `${api}/bills/?limit=100&offset=0&sponsor_politician=%2Fpoliticians%2Famanpreet-gill%2F&session=45-1`,
+    ]);
+  });
   it('filters by a sponsor profile whose links are relative or protocol-relative', async () => {
     politician(river, {
       links: [{ url: '/members/relative-link/' }, { url: '//example-mp.test/home' }],
@@ -1070,5 +1176,65 @@ describe('canparl_search_bills sponsor identity', () => {
       appliedFilters: { sponsor: 'candidate-2', sponsorName: 'River Example' },
     });
     expect(urls().filter((url) => new URL(url).origin === api)).toHaveLength(14);
+  });
+  it('completes the cold maximum 20 OpenParliament operations for a sponsor verified on the current list', async () => {
+    http.route({
+      match: rosterUrl,
+      respond: new Response(
+        collection('ArrayOfMemberOfParliament', 'MemberOfParliament', [
+          rawPerson(2897, { PersonOfficialLastName: 'Éxample' }),
+        ]),
+      ),
+    });
+    const tier = (filter: Record<string, string>, rows: string[]) => {
+      const url = new URL('/politicians/', api);
+      for (const [key, value] of Object.entries({
+        limit: '4',
+        offset: '0',
+        include: 'all',
+        ...filter,
+      }))
+        url.searchParams.set(key, value);
+      http.route({
+        match: url.href,
+        respond: Response.json({
+          objects: rows.map((path) => ({ url: path, name: 'River Example' })),
+          pagination: { offset: 0, limit: 4, next_url: null },
+        }),
+      });
+    };
+    const paths = [0, 1, 2, 3, 4, 5].map((i) => `/politicians/candidate-${i}/`);
+    // One exact-name page, two surname pages, three name candidates that fail verification.
+    tier({ name: 'River Éxample' }, []);
+    tier({ family_name: 'Éxample' }, paths.slice(0, 2));
+    tier({ family_name: 'Example' }, paths.slice(2, 3));
+    // The current list, three riding rows, and the last of their profiles verifies.
+    http.route({
+      match: currentListUrl,
+      respond: () =>
+        Response.json({
+          objects: paths.slice(3).map((url) => ({
+            url,
+            name: 'Listed Name',
+            current_riding: { name: { en: 'Synthetic [riding]' }, province: 'ON' },
+          })),
+          pagination: { offset: 0, limit: 500, next_url: null },
+        }),
+    });
+    for (const [i, path] of paths.entries())
+      politician(path, { other_info: { parl_mp_id: [i === 5 ? '2897' : '99'] } });
+    indexed(
+      paths[5]!,
+      Array.from({ length: 10 }, (_, page) => [page === 9 ? 'C-10' : `C-${1000 + page}`]),
+    );
+    const pending = runToolContract(searchBillsTool, { session: '45-1', sponsor: '2897' });
+    await vi.advanceTimersByTimeAsync(44_000);
+    const data = contract(await pending);
+    expect(data).toMatchObject({
+      total: 1,
+      bills: [{ billCode: 'C-10' }],
+      appliedFilters: { sponsor: 'candidate-5', sponsorName: 'River Example' },
+    });
+    expect(urls().filter((url) => new URL(url).origin === api)).toHaveLength(20);
   });
 });

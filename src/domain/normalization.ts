@@ -32,9 +32,16 @@ const COMPARISON_LOCALE = 'en-CA';
 export function normalizeText(value: string): string {
   return value.normalize('NFC').toLocaleLowerCase(COMPARISON_LOCALE);
 }
-/** Vocabulary comparison with equivalent apostrophes and whitespace. */
+/**
+ * Apostrophe variants a typed or pasted value can carry for `'`: curly and reversed single quotes
+ * (U+2018, U+2019, U+201B), the modifier letter apostrophe (U+02BC), grave and acute accents (U+0060,
+ * U+00B4), the prime (U+2032), and the fullwidth apostrophe (U+FF07). The ʻokina (U+02BB) and
+ * modifier prime (U+02B9) are letters, not apostrophes, and stay distinct.
+ */
+const APOSTROPHES = /[‘’‛ʼ`´′＇]/g;
+/** Vocabulary comparison with every apostrophe variant read as `'` and whitespace runs as one space. */
 export function vocabularyKey(value: string): string {
-  return normalizeText(value.trim()).replace(/[‘’]/g, "'").replace(/\s+/gu, ' ');
+  return normalizeText(value.trim()).replace(APOSTROPHES, "'").replace(/\s+/gu, ' ');
 }
 const MARK_RUNS = /\p{M}+/gu;
 /** Longest run of consecutive combining marks, in code points. */
@@ -326,28 +333,49 @@ const MARKS = /\p{M}/gu;
 export function stripAccents(value: string): string {
   return value.replace(MARKS, '').normalize('NFD').replace(MARKS, '');
 }
+/** Dashes other than `-`: U+2010–U+2015 and U+2212, the dash separators {@link normalizeBillCode} accepts. */
+const DASHES = /[‐-―−]/g;
 /**
  * Comparison text for local substring filters: lowercased as {@link normalizeText} lowercases, with
  * every mark still in place, then accents stripped, `œ` as `oe`, every dash {@link normalizeBillCode}
- * accepts as `-`, curly quotes straight, and whitespace runs as one space. Canonical decomposition
- * only: compatibility forms such as `²` and `ﬁ` stay distinct. Runs in time linear in the value's
- * length.
+ * accepts as `-`, every apostrophe variant as `'`, curly double quotes straight, and whitespace runs
+ * as one space. Canonical decomposition only: compatibility forms such as `²` and `ﬁ` stay distinct.
+ * Runs in time linear in the value's length.
  */
 export function foldText(value: string): string {
   return stripAccents(value.toLocaleLowerCase(COMPARISON_LOCALE))
     .replace(/œ/g, 'oe')
-    .replace(/[‐-―−]/g, '-')
-    .replace(/[‘’]/g, "'")
+    .replace(DASHES, '-')
+    .replace(APOSTROPHES, "'")
     .replace(/[“”]/g, '"')
     .replace(/\s+/gu, ' ');
 }
 /**
- * Literal case-insensitive substring match that ignores accents and the dash, quote, and whitespace
- * variants {@link foldText} merges. Every pair a Unicode-normalized case-insensitive match accepts
- * still matches; returned text and filter echoes are never folded.
+ * Longest combining-mark run a name query is composed with. OpenParliament publishes every name in
+ * NFC with no combining mark, and composition merges at most four code points into one, so a value
+ * holding a longer run keeps marks after composing and matches no name either way.
  */
-export function includesText(value: string | null, query: string): boolean {
-  return value !== null && foldText(value).includes(foldText(query));
+const NAME_QUERY_MARK_RUN = 8;
+/**
+ * A name in the form OpenParliament's exact `name` and `family_name` filters record: NFC, every
+ * apostrophe variant as `'`, every dash as `-`, and each whitespace run as one space, trimmed. Case
+ * and accents stay as written, since the source matches them exactly. A value holding more than
+ * {@link NAME_QUERY_MARK_RUN} consecutive combining marks is left uncomposed. Runs in time linear in
+ * the value's length.
+ */
+export function normalizeNameQuery(value: string): string {
+  const composed = longestMarkRun(value) > NAME_QUERY_MARK_RUN ? value : value.normalize('NFC');
+  return composed.replace(APOSTROPHES, "'").replace(DASHES, '-').replace(/\s+/gu, ' ').trim();
+}
+/**
+ * Literal case-insensitive substring test for `query` that ignores accents and the dash, quote, and
+ * whitespace variants {@link foldText} merges, folding `query` once for every value it is given. A
+ * null value never matches. Every pair a Unicode-normalized case-insensitive match accepts still
+ * matches; returned text and filter echoes are never folded.
+ */
+export function textMatcher(query: string): (value: string | null) => boolean {
+  const folded = foldText(query);
+  return (value) => value !== null && foldText(value).includes(folded);
 }
 /** Reject strings that CommonMark cannot preserve exactly. */
 export function assertRepresentableText(value: string): void {

@@ -127,42 +127,48 @@ describe('official bill records', () => {
       '2026-03-26T06:50:00-04:00',
       '2026-03-26T10:50:00',
       '2026-03-26T14:50:00Z',
+      '2026-03-26',
     ],
     [
       'a summer date-only midnight',
       '2018-06-20T20:00:00-04:00',
       '2018-06-21T00:00:00',
       '2018-06-21T04:00:00Z',
+      '2018-06-21',
     ],
     [
       'a winter date-only midnight',
       '2012-12-13T19:00:00-05:00',
       '2012-12-14T00:00:00',
       '2012-12-14T05:00:00Z',
+      '2012-12-14',
     ],
     [
       'fractional seconds',
       '2017-10-06T08:28:30.38-04:00',
       '2017-10-06T12:28:30.38',
       '2017-10-06T16:28:30.38Z',
+      '2017-10-06',
     ],
     [
       'a positive offset',
       '2026-03-27T00:20:00+05:30',
       '2026-03-26T18:50:00Z',
       '2026-03-26T22:50:00Z',
+      '2026-03-26',
     ],
     [
       'an explicit UTC designator',
       '2026-03-26T10:50:00Z',
       '2026-03-26T06:50:00-04:00',
       '2026-03-26T14:50:00Z',
+      '2026-03-26',
     ],
   ])(
-    'reports royal assent from %s as the UTC instant of its Ottawa clock on both feeds',
-    (_case, list, detail, instant) => {
-      expect(parseBillSummary(assent(list)).royalAssentDate).toBe(instant);
-      expect(dossier(assent(detail)).bill.royalAssentDate).toBe(instant);
+    'reports royal assent from %s as the UTC instant of its Ottawa clock and that clock’s day on both feeds',
+    (_case, list, detail, instant, ottawaDate) => {
+      for (const bill of [parseBillSummary(assent(list)), dossier(assent(detail)).bill])
+        expect(bill).toMatchObject({ royalAssentDate: instant, royalAssentOttawaDate: ottawaDate });
     },
   );
   it.each([
@@ -173,19 +179,21 @@ describe('official bill records', () => {
     ['an out-of-range offset', '2026-03-26T06:50:00-25:00'],
     ['an Ottawa clock before 1974', '1973-07-01T12:00:00'],
     ['an offset rendering of a clock before 1974', '1973-07-01T08:00:00-04:00'],
-  ])('relays royal assent with %s as published on both feeds', (_case, value) => {
-    expect(parseBillSummary(assent(value)).royalAssentDate).toBe(value);
-    expect(dossier(assent(value)).bill.royalAssentDate).toBe(value);
-  });
+  ])(
+    'relays royal assent with %s as published, without an Ottawa date, on both feeds',
+    (_case, value) => {
+      for (const bill of [parseBillSummary(assent(value)), dossier(assent(value)).bill])
+        expect(bill).toMatchObject({ royalAssentDate: value, royalAssentOttawaDate: null });
+    },
+  );
   it('relays an offset-less list clock, whose zone the list never states, and keeps absence null', () => {
-    expect(parseBillSummary(assent('2026-03-26T10:50:00')).royalAssentDate).toBe(
-      '2026-03-26T10:50:00',
-    );
+    expect(parseBillSummary(assent('2026-03-26T10:50:00'))).toMatchObject({
+      royalAssentDate: '2026-03-26T10:50:00',
+      royalAssentOttawaDate: null,
+    });
     for (const value of [null, '  '])
-      expect([
-        parseBillSummary(assent(value)).royalAssentDate,
-        dossier(assent(value)).bill.royalAssentDate,
-      ]).toEqual([null, null]);
+      for (const bill of [parseBillSummary(assent(value)), dossier(assent(value)).bill])
+        expect(bill).toMatchObject({ royalAssentDate: null, royalAssentOttawaDate: null });
   });
   it('keeps the latest major stage null only when both its name and chamber are absent', () => {
     expect(parseBillSummary(identity).latestMajorStage).toBeNull();
@@ -430,11 +438,24 @@ describe('official bill records', () => {
   });
 });
 
+/** The America/Toronto calendar date of a UTC instant, from the tz database through ICU. */
+function torontoDate(instant: string): string {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Toronto',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date(instant));
+  const part = (type: string) => parts.find((entry) => entry.type === type)?.value;
+  return `${part('year')}-${part('month')}-${part('day')}`;
+}
+
 /**
  * LEGISinfo's clocks are Ottawa wall time: the dossier publishes the digits, the list feed renders
  * them read as UTC with Toronto's offset. Each list rendering and instant below comes from the
  * America/Toronto rules in the tz database. The host zone must not matter, so the table runs under
- * UTC and under Toronto itself.
+ * UTC and under Toronto itself. A clock's Ottawa calendar date is its own day, which ICU's
+ * America/Toronto date of the instant confirms row by row.
  */
 describe.each(['UTC', 'America/Toronto'])('Ottawa clock conversion with the host in %s', (zone) => {
   beforeEach(() => {
@@ -477,6 +498,18 @@ describe.each(['UTC', 'America/Toronto'])('Ottawa clock conversion with the host
       '2025-06-20T18:00:08',
       '2025-06-20T14:00:08-04:00',
       '2025-06-20T22:00:08Z',
+    ],
+    [
+      '45-1 C-12 royal assent in the evening, the next day in UTC (EDT)',
+      '2026-03-26T20:00:00',
+      '2026-03-26T16:00:00-04:00',
+      '2026-03-27T00:00:00Z',
+    ],
+    [
+      '45-1 C-12 Senate first reading at 23:59, the next day in UTC (EST)',
+      '2025-12-11T23:59:00',
+      '2025-12-11T18:59:00-05:00',
+      '2025-12-12T04:59:00Z',
     ],
     [
       '36-1 C-2 royal assent at Ottawa midnight (EST)',
@@ -539,6 +572,12 @@ describe.each(['UTC', 'America/Toronto'])('Ottawa clock conversion with the host
       '2025-11-02T07:00:00Z',
     ],
     [
+      'the 2026 repeated fall-back hour, at its earlier instant',
+      '2026-11-01T01:30:00',
+      '2026-10-31T21:30:00-04:00',
+      '2026-11-01T05:30:00Z',
+    ],
+    [
       'the 1974 change on the last Sunday of April',
       '1974-04-28T03:00:00',
       '1974-04-27T22:00:00-05:00',
@@ -575,8 +614,10 @@ describe.each(['UTC', 'America/Toronto'])('Ottawa clock conversion with the host
       '2007-11-01T16:00:00Z',
     ],
   ])('reads %s as Ottawa time on both feeds', (_case, clock, list, instant) => {
-    expect(dossier(assent(clock)).bill.royalAssentDate).toBe(instant);
-    expect(parseBillSummary(assent(list)).royalAssentDate).toBe(instant);
+    const ottawaDate = clock.slice(0, 10);
+    expect(torontoDate(instant)).toBe(ottawaDate);
+    for (const bill of [dossier(assent(clock)).bill, parseBillSummary(assent(list))])
+      expect(bill).toMatchObject({ royalAssentDate: instant, royalAssentOttawaDate: ottawaDate });
   });
 });
 
@@ -590,13 +631,22 @@ describe('dossier summary, notes, web references, and reading milestones', () =>
     });
     expect(result.milestones).toEqual({
       houseFirstReading: '2025-11-18T20:12:48.157Z',
+      houseFirstReadingOttawaDate: '2025-11-18',
       houseSecondReading: '2025-12-10T21:01:20Z',
+      houseSecondReadingOttawaDate: '2025-12-10',
       houseThirdReading: '2026-02-26T21:29:18.793Z',
+      houseThirdReadingOttawaDate: '2026-02-26',
       senateFirstReading: '2026-02-26T15:15:00Z',
+      senateFirstReadingOttawaDate: '2026-02-26',
       senateSecondReading: '2026-03-10T14:10:00Z',
+      senateSecondReadingOttawaDate: '2026-03-10',
       senateThirdReading: '2026-03-26T14:10:00Z',
+      senateThirdReadingOttawaDate: '2026-03-26',
     });
-    expect(result.bill.royalAssentDate).toBe('2026-03-26T14:50:00Z');
+    expect(result.bill).toMatchObject({
+      royalAssentDate: '2026-03-26T14:50:00Z',
+      royalAssentOttawaDate: '2026-03-26',
+    });
     const refs = row.WebReferences as JsonRecord[];
     expect(result.webReferences).toHaveLength(21);
     expect(result.webReferences).toEqual(
@@ -677,14 +727,20 @@ describe('dossier summary, notes, web references, and reading milestones', () =>
       summary: { en: null, fr: null },
       notes: { en: null, fr: null },
       webReferences: [],
-      milestones: {
-        houseFirstReading: '1994-01-18T05:00:00Z',
-        houseSecondReading: null,
-        houseThirdReading: null,
-        senateFirstReading: null,
-        senateSecondReading: null,
-        senateThirdReading: null,
-      },
+    });
+    expect(real('35-1-c-1').milestones).toEqual({
+      houseFirstReading: '1994-01-18T05:00:00Z',
+      houseFirstReadingOttawaDate: '1994-01-18',
+      houseSecondReading: null,
+      houseSecondReadingOttawaDate: null,
+      houseThirdReading: null,
+      houseThirdReadingOttawaDate: null,
+      senateFirstReading: null,
+      senateFirstReadingOttawaDate: null,
+      senateSecondReading: null,
+      senateSecondReadingOttawaDate: null,
+      senateThirdReading: null,
+      senateThirdReadingOttawaDate: null,
     });
   });
 
@@ -785,15 +841,8 @@ describe('dossier summary, notes, web references, and reading milestones', () =>
       summary: { en: null, fr: null },
       notes: { en: null, fr: null },
       webReferences: null,
-      milestones: {
-        houseFirstReading: null,
-        houseSecondReading: null,
-        houseThirdReading: null,
-        senateFirstReading: null,
-        senateSecondReading: null,
-        senateThirdReading: null,
-      },
     });
+    expect(Object.values(dossier(identity).milestones)).toEqual(Array(12).fill(null));
     expect(
       dossier({
         ...identity,
@@ -828,11 +877,44 @@ describe('dossier summary, notes, web references, and reading milestones', () =>
       }).milestones,
     ).toEqual({
       houseFirstReading: '2026-01-01T05:00:00Z',
+      houseFirstReadingOttawaDate: '2026-01-01',
       houseSecondReading: '2026-01-02T05:00:00.5Z',
+      houseSecondReadingOttawaDate: '2026-01-02',
       houseThirdReading: '2026-01-03T16:50:00Z',
+      houseThirdReadingOttawaDate: '2026-01-03',
       senateFirstReading: '2026-01-04T05:00:00Z',
+      senateFirstReadingOttawaDate: '2026-01-04',
       senateSecondReading: 'pending',
+      senateSecondReadingOttawaDate: null,
       senateThirdReading: null,
+      senateThirdReadingOttawaDate: null,
+    });
+  });
+
+  it('dates each reading by its own Ottawa clock when the UTC instant falls on the next day', () => {
+    expect(
+      dossier({
+        ...identity,
+        PassedHouseFirstReadingDateTime: '2025-10-08T23:00:00',
+        PassedHouseSecondReadingDateTime: '2025-10-23T20:00:00',
+        PassedHouseThirdReadingDateTime: '2025-12-11T16:06:57.797',
+        PassedSenateFirstReadingDateTime: '2025-12-11T23:59:00',
+        PassedSenateSecondReadingDateTime: '2026-03-08T02:30:00',
+        PassedSenateThirdReadingDateTime: '2026-11-01T01:30:00',
+      }).milestones,
+    ).toEqual({
+      houseFirstReading: '2025-10-09T03:00:00Z',
+      houseFirstReadingOttawaDate: '2025-10-08',
+      houseSecondReading: '2025-10-24T00:00:00Z',
+      houseSecondReadingOttawaDate: '2025-10-23',
+      houseThirdReading: '2025-12-11T21:06:57.797Z',
+      houseThirdReadingOttawaDate: '2025-12-11',
+      senateFirstReading: '2025-12-12T04:59:00Z',
+      senateFirstReadingOttawaDate: '2025-12-11',
+      senateSecondReading: '2026-03-08T07:30:00Z',
+      senateSecondReadingOttawaDate: '2026-03-08',
+      senateThirdReading: '2026-11-01T05:30:00Z',
+      senateThirdReadingOttawaDate: '2026-11-01',
     });
   });
 
@@ -885,6 +967,7 @@ describe('dossier similar bills, reinstatement, and inter-chamber messages', () 
       status: 'At second reading in the House of Commons',
       latestMajorStage: { name: 'First reading', chamber: 'House' },
       royalAssentDate: null,
+      royalAssentOttawaDate: null,
       url: 'https://www.parl.ca/legisinfo/en/bill/41-1/c-201',
     });
     expect(result.reinstatement).toEqual({

@@ -1,0 +1,40 @@
+{
+  "name": "Amanpreet S. Gill",
+  "given_name": "Amanpreet S.",
+  "family_name": "Gill",
+  "gender": "male",
+  "image": "/media/polpics/amanpreet-gill.jpg",
+  "other_info": {
+    "alternate_name": ["amanpreet s. gill", "amanpreet singh gill", "amanpreet gill"],
+    "parl_mp_id": ["123418"],
+    "parl_affil_id": ["318037", "320170", "319864"],
+    "favourite_word": ["liberals"],
+    "favourite_word_fr": ["libéraux"]
+  },
+  "links": [
+    {
+      "url": "https://www.ourcommons.ca/members/en/amanpreet-gill(123418)",
+      "note": "Page on ourcommons.ca"
+    }
+  ],
+  "memberships": [
+    {
+      "url": "/politicians/memberships/4812/",
+      "start_date": "2025-04-28",
+      "end_date": null,
+      "party": {
+        "name": { "en": "Conservative Party of Canada" },
+        "short_name": { "en": "Conservative" }
+      },
+      "label": { "en": "Conservative MP for Calgary Skyview" },
+      "riding": { "name": { "en": "Calgary Skyview" }, "province": "AB", "id": 48014 }
+    }
+  ],
+  "url": "/politicians/amanpreet-gill/",
+  "related": {
+    "speeches_url": "/speeches/?politician=amanpreet-gill",
+    "ballots_url": "/votes/ballots/?politician=amanpreet-gill",
+    "sponsored_bills_url": "/bills/?sponsor_politician=amanpreet-gill",
+    "activity_rss_url": "/politicians/14767/rss/activity/"
+  }
+}

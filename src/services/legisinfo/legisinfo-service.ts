@@ -25,6 +25,7 @@ import {
   rejectSession,
 } from '@/domain/normalization.js';
 import type { RequestContext } from '@/domain/request-context.js';
+import { retainedBytes } from '@/domain/retained-bytes.js';
 import type { SessionInput, Source, SourceResult } from '@/domain/schemas.js';
 import { type BillTextRequest, exportLinkScanner, parseBillText } from './bill-text.js';
 import {
@@ -224,24 +225,6 @@ async function readExportLink(response: Response): Promise<string | null> {
     }
   }
 }
-/** Bytes per character of a flat string: two once any character is outside Latin-1. */
-function charBytes(value: string): number {
-  for (let index = 0; index < value.length; index++) if (value.charCodeAt(index) > 0xff) return 2;
-  return 1;
-}
-/**
- * Estimated heap bytes a JSON-shaped value retains once its strings are flat copies: a string's
- * header plus its characters; an object's or array's header plus one slot per entry. Cached bill
- * texts measure 1.08 to 1.27 times this estimate on Bun 1.4 and Node 26.
- */
-function retainedBytes(value: unknown): number {
-  if (typeof value === 'string') return 24 + value.length * charBytes(value);
-  if (value === null || typeof value !== 'object') return 8;
-  const entries = Array.isArray(value) ? value : Object.values(value);
-  let total = 32;
-  for (const entry of entries) total += 8 + retainedBytes(entry);
-  return total;
-}
 /**
  * Located bill texts under a ceiling on the heap bytes they retain, as `retainedBytes` estimates
  * them; least recently used evicted first, expired entries pruned on insert. A text larger than the
@@ -315,8 +298,19 @@ export class BillTextCache {
 
 /** Official source service; each operation uses its caller's existing request budget. */
 export class LegisinfoService {
-  private readonly pacer = createPacer({
+  /** Session index, current session, bill lists, and dossiers. */
+  private readonly feedPacer = createPacer({
     name: 'legisinfo',
+    maxConcurrent: 2,
+    minStartGapMs: 250,
+    maxQueueDepth: 20,
+  });
+  /**
+   * DocumentViewer pages and bill XML. A text attempt can hold its slot for the caller's whole
+   * remaining upstream budget, so text reads queue only behind each other, never ahead of a feed.
+   */
+  private readonly textPacer = createPacer({
+    name: 'legisinfo-text',
     maxConcurrent: 2,
     minStartGapMs: 250,
     maxQueueDepth: 20,
@@ -528,7 +522,7 @@ export class LegisinfoService {
     request: RequestContext,
   ): Promise<{ xmlUrl: string; source: Source }> {
     return await this.retrying(request, 'legisinfo.bill_text_page', (attempt) =>
-      this.pacer.run(
+      this.textPacer.run(
         async () => {
           request.throwIfAborted();
           const deadlineAt = request.deadlineAt;
@@ -567,7 +561,7 @@ export class LegisinfoService {
     request: RequestContext,
   ): Promise<{ data: BillTextDocument; source: Source }> {
     return await this.retrying(request, 'legisinfo.bill_text_xml', async (attempt) => {
-      const body = await this.pacer.run(
+      const body = await this.textPacer.run(
         async () => {
           request.throwIfAborted();
           const result = await this.hop(
@@ -636,7 +630,7 @@ export class LegisinfoService {
       };
     if (cached) this.cache.delete(url);
     const result = await this.retrying(request, 'legisinfo.fetch', (attempt) =>
-      this.pacer.run(
+      this.feedPacer.run(
         async () => {
           request.throwIfAborted();
           const body = await this.fetchText(
@@ -674,7 +668,8 @@ export class LegisinfoService {
 
   /**
    * Feed operations share up to 20 seconds across attempts. Publication reads can use the
-   * remaining upstream budget to wait for the viewer to prepare a version.
+   * remaining upstream budget to wait for the viewer to prepare a version, queue time on their
+   * pacer included; that budget running out, queued or in flight, is `bill_text_timeout`.
    */
   private async retrying<T>(
     request: RequestContext,
@@ -808,7 +803,8 @@ export class LegisinfoService {
 
   /** Release queued work and local caches at application teardown. */
   dispose(): void {
-    this.pacer.dispose();
+    this.feedPacer.dispose();
+    this.textPacer.dispose();
     this.cache.clear();
     this.billTexts.clear();
     this.verifiedCurrent = undefined;

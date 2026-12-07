@@ -30,7 +30,8 @@ export const lawrenceCannon = (): Record<string, unknown> =>
  * `empty` is the whole body for a session the member did not sit in; `110572-latest` (captured
  * 2026-11-23, the request without a session query) is the whole feed: all 196 divisions of 45-1,
  * 103 Yea, 89 Nay, 4 Paired, C-15 on divisions 82–75 and 53, division 196 at 162/151/16
- * `Ways and means`.
+ * `Ways and means`; `89139-44-1` (former member Ron Liepert, captured 2026-12-07) keeps divisions
+ * 324–320: 324 Nay, 323 and 322 Yea flagged paired, 321 Nay flagged paired, 320 Paired.
  */
 export const realMemberVotes = (
   name:
@@ -40,6 +41,7 @@ export const realMemberVotes = (
     | '88721-45-1'
     | '1463-38-1'
     | '110572-latest'
+    | '89139-44-1'
     | 'empty',
 ): string => readFileSync(new URL(`./member-votes/${name}.xml`, import.meta.url), 'utf8');
 /**

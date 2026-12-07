@@ -3,7 +3,7 @@
  * @module tests/tools/get-bill.test
  */
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
-import { runToolContract } from '@cyanheads/mcp-ts-core/testing';
+import { createMockContext, getEnrichment, runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { BillSummarySchema, getBillTool } from '@/mcp-server/tools/definitions/get-bill.tool.js';
 import { parseBillDossier, parseBillRecords, parseSessions } from '@/services/legisinfo/parsing.js';
@@ -86,11 +86,17 @@ const sparseSections: Record<string, unknown> = {
   },
   milestones: {
     houseFirstReading: null,
+    houseFirstReadingOttawaDate: null,
     houseSecondReading: null,
+    houseSecondReadingOttawaDate: null,
     houseThirdReading: null,
+    houseThirdReadingOttawaDate: null,
     senateFirstReading: null,
+    senateFirstReadingOttawaDate: null,
     senateSecondReading: null,
+    senateSecondReadingOttawaDate: null,
     senateThirdReading: null,
+    senateThirdReadingOttawaDate: null,
   },
   reinstatement: { from: null, as: null },
 };
@@ -645,7 +651,100 @@ describe('canparl_get_bill production contract', () => {
       'Choose an available section from the outline and use offset and limit only for collections.',
     );
     expect(JSON.stringify(reply)).not.toContain('Available sections');
+    expect(http.calls).toHaveLength(0);
   });
+  it.each<[string, Record<string, unknown>]>([
+    ['a bill absent from its session', { session: '45-1', billCode: 'C-9999', limit: 5 }],
+    ['a listed bill', { session: '45-1', billCode: 'C-901', section: 'summary.en', offset: 1 }],
+    ['an omitted session', { billCode: 'C-901', offset: 1 }],
+    ['a session absent from the index', { session: '99-1', billCode: 'C-901', limit: 5 }],
+    [
+      'a session absent from the index and a scalar section',
+      { session: '99-1', billCode: 'C-901', section: 'statute', limit: 3 },
+    ],
+  ])(
+    'rejects pagination without a collection section before any request for %s',
+    async (_case, input) => {
+      http.route(
+        { match: current, respond: Response.json([rawBill()]) },
+        { match: detail(), respond: Response.json([rawBill()]) },
+        { match: detail('C-9999'), respond: Response.json([]) },
+      );
+      assertError(
+        await call(input),
+        'invalid_bill_section',
+        JsonRpcErrorCode.ValidationError,
+        'Choose an available section from the outline and use offset and limit only for collections.',
+      );
+      expect(http.calls).toHaveLength(0);
+    },
+  );
+  it('enriches nothing on a rejected selection', async () => {
+    http.route({ match: detail(), respond: Response.json([rawBill()]) });
+    const ctx = createMockContext({ errors: getBillTool.errors });
+    const input = getBillTool.input.parse({
+      session: '45-1',
+      billCode: 'C-901',
+      section: 'summary.en',
+      offset: 1,
+    });
+    const error = await settle(Promise.resolve(getBillTool.handler(input, ctx))).catch(
+      (thrown: unknown) => thrown,
+    );
+    expect(error).toMatchObject({ data: { reason: 'invalid_bill_section' } });
+    expect(getEnrichment(ctx)).toEqual({});
+  });
+  /** The sparse `rawBill()` dossier's sections: each `sparseSections` value, null where absent. */
+  const sparseDossier = () => {
+    const dossier: Record<string, unknown> = {};
+    for (const section of sectionNames) {
+      const [parent, child] = section.split('.') as [string, string?];
+      const value = sparseSections[section] ?? null;
+      dossier[parent] =
+        child === undefined
+          ? value
+          : { ...(dossier[parent] as Record<string, unknown>), [child]: value };
+    }
+    return dossier;
+  };
+  /** The page a sparse section answers with, as the sparse-section cases pin it. */
+  const unavailableSection = (section: string, limit: number) => ({
+    kind: 'section',
+    totalCount: null,
+    bill: expect.objectContaining({ session: '45-1', billCode: 'C-901' }),
+    provenance: expect.any(Array),
+    [section]: null,
+    pagination: { section, offset: 0, limit, total: null, nextOffset: null },
+    disclosure: 'Section is unavailable in the official source.',
+  });
+  it.each<[string, Record<string, unknown>, () => Record<string, unknown>]>([
+    [
+      'the full dossier',
+      {},
+      () => ({
+        bill: expect.objectContaining({ session: '45-1', billCode: 'C-901' }),
+        provenance: expect.any(Array),
+        ...sparseDossier(),
+      }),
+    ],
+    [
+      'a collection page',
+      { section: 'publications', offset: 0, limit: 5 },
+      () => unavailableSection('publications', 5),
+    ],
+    [
+      'a scalar section at the default page',
+      { section: 'statute', offset: 0, limit: 20 },
+      () => unavailableSection('statute', 20),
+    ],
+  ])(
+    'still serves %s, which supplies no rejected pagination',
+    async (_case, selection, expected) => {
+      http.route({ match: detail(), respond: Response.json([rawBill()]) });
+      const reply = await call({ session: '45-1', billCode: 'C-901', ...selection });
+      expect(check(reply)).toEqual(expected());
+    },
+  );
   it.each([
     ['missing', 'missing'],
     ['summary', ''],
@@ -771,6 +870,7 @@ describe('canparl_get_bill production contract', () => {
         status: 'At second reading in the House of Commons',
         latestMajorStage: { name: 'First reading', chamber: 'House' },
         royalAssentDate: '2026-01-03',
+        royalAssentOttawaDate: null,
         url: 'https://www.parl.ca/legisinfo/en/bill/45-1/c-901',
       },
       sponsor: {
@@ -828,11 +928,17 @@ describe('canparl_get_bill production contract', () => {
       },
       milestones: {
         houseFirstReading: '2026-01-01T20:12:48.157Z',
+        houseFirstReadingOttawaDate: '2026-01-01',
         houseSecondReading: null,
+        houseSecondReadingOttawaDate: null,
         houseThirdReading: null,
+        houseThirdReadingOttawaDate: null,
         senateFirstReading: null,
+        senateFirstReadingOttawaDate: null,
         senateSecondReading: null,
+        senateSecondReadingOttawaDate: null,
         senateThirdReading: '2026-01-02T05:00:00Z',
+        senateThirdReadingOttawaDate: '2026-01-02',
       },
       webReferences: [
         {
@@ -879,6 +985,92 @@ describe('canparl_get_bill production contract', () => {
     });
     const result = check(await call({ session: '45-1', billCode: 'C-901', section: 'statute' }));
     expect(result.bill.royalAssentDate).toBe('2026-03-26T14:50:00Z');
+  });
+  describe('Ottawa calendar dates of 45-1 C-12', () => {
+    /** The dossier's published royal assent and reading clocks, captured 2026-12-07. */
+    const c12 = (extra: Record<string, unknown> = {}) =>
+      rawBill('C-12', {
+        ReceivedRoyalAssentDateTime: '2026-03-26T20:00:00',
+        PassedHouseFirstReadingDateTime: '2025-10-08T15:22:47.743',
+        PassedHouseSecondReadingDateTime: '2025-10-23T16:40:04',
+        PassedHouseThirdReadingDateTime: '2025-12-11T16:06:57.797',
+        PassedSenateFirstReadingDateTime: '2025-12-11T23:59:00',
+        PassedSenateSecondReadingDateTime: '2026-02-05T10:45:00',
+        PassedSenateThirdReadingDateTime: '2026-03-12T10:50:00',
+        ...extra,
+      });
+    const assent = { royalAssentDate: '2026-03-27T00:00:00Z', royalAssentOttawaDate: '2026-03-26' };
+    const milestones = {
+      houseFirstReading: '2025-10-08T19:22:47.743Z',
+      houseFirstReadingOttawaDate: '2025-10-08',
+      houseSecondReading: '2025-10-23T20:40:04Z',
+      houseSecondReadingOttawaDate: '2025-10-23',
+      houseThirdReading: '2025-12-11T21:06:57.797Z',
+      houseThirdReadingOttawaDate: '2025-12-11',
+      senateFirstReading: '2025-12-12T04:59:00Z',
+      senateFirstReadingOttawaDate: '2025-12-11',
+      senateSecondReading: '2026-02-05T15:45:00Z',
+      senateSecondReadingOttawaDate: '2026-02-05',
+      senateThirdReading: '2026-03-12T14:50:00Z',
+      senateThirdReadingOttawaDate: '2026-03-12',
+    };
+    const bill = { session: '45-1', billCode: 'C-12' };
+    const body = (reply: Awaited<ReturnType<typeof call>>) =>
+      reply.content[0]?.type === 'text' ? reply.content[0].text : '';
+    it('carries royal assent and all six reading dates on the whole dossier', async () => {
+      http.route({ match: detail('C-12'), respond: Response.json([c12()]) });
+      const reply = await call(bill);
+      const full = check(reply);
+      expect(full.kind).toBeUndefined();
+      expect(full.bill).toMatchObject(assent);
+      expect(full.milestones).toEqual(milestones);
+      expect(body(reply)).toContain('royalAssentOttawaDate: 2026-03-26');
+      expect(body(reply)).toContain('senateFirstReadingOttawaDate: 2025-12-11');
+    });
+    it('carries them on the milestones section', async () => {
+      http.route({ match: detail('C-12'), respond: Response.json([c12()]) });
+      const reply = await call({ ...bill, section: 'milestones' });
+      const page = check(reply);
+      expect(page).toMatchObject({ kind: 'section', bill: assent, milestones });
+      expect(page.milestones).toEqual(milestones);
+      expect(body(reply)).toContain('houseThirdReadingOttawaDate: 2025-12-11');
+    });
+    it('carries them inline on the outline of an oversized dossier', async () => {
+      http.route({
+        match: detail('C-12'),
+        respond: Response.json([c12({ SenateVoteDetails: [{ text: 'x'.repeat(30_000) }] })]),
+      });
+      const reply = await call(bill);
+      const outline = check(reply);
+      expect(outline).toMatchObject({ kind: 'outline', bill: assent });
+      expect(outline.milestones).toEqual(milestones);
+      expect(outline.sections?.map(({ name }) => name)).toEqual(sectionNames);
+      expect(body(reply)).toContain('senateFirstReadingOttawaDate: 2025-12-11');
+    });
+  });
+  it('dates 36-1 C-2 royal assent at Ottawa midnight by its own day', async () => {
+    http.reset();
+    sessions(http, ['45-1', '36-1']);
+    http.route({
+      match: detail('C-2', '36-1'),
+      respond: Response.json([
+        rawBill('C-2', {
+          ParliamentNumber: 36,
+          SessionNumber: 1,
+          ReceivedRoyalAssentDateTime: '1997-12-18T00:00:00',
+          PassedSenateThirdReadingDateTime: '1997-12-18T00:00:00',
+        }),
+      ]),
+    });
+    const full = check(await call({ session: '36-1', billCode: 'C-2' }));
+    expect(full.bill).toMatchObject({
+      royalAssentDate: '1997-12-18T05:00:00Z',
+      royalAssentOttawaDate: '1997-12-18',
+    });
+    expect(full.milestones).toMatchObject({
+      senateThirdReading: '1997-12-18T05:00:00Z',
+      senateThirdReadingOttawaDate: '1997-12-18',
+    });
   });
   it('preserves every message, similar-bill, and reinstatement leaf of a full dossier on both surfaces', async () => {
     http.route({
@@ -950,6 +1142,7 @@ describe('canparl_get_bill production contract', () => {
         originatingChamber: 'House',
         latestMajorStage: { name: 'First reading', chamber: 'House' },
         royalAssentDate: null,
+        royalAssentOttawaDate: null,
         url: 'https://www.parl.ca/legisinfo/en/bill/44-2/c-900',
       },
       {
@@ -959,6 +1152,7 @@ describe('canparl_get_bill production contract', () => {
         originatingChamber: 'Senate',
         latestMajorStage: { name: 'First reading', chamber: 'Senate' },
         royalAssentDate: '2024-06-20T19:00:00Z',
+        royalAssentOttawaDate: '2024-06-20',
         url: 'https://www.parl.ca/legisinfo/en/bill/44-1/s-12',
       },
     ]);
@@ -1489,6 +1683,7 @@ describe('canparl_get_bill production contract', () => {
         status: 'At report stage in the House of Commons',
         latestMajorStage: { name: 'Second reading', chamber: 'House' },
         royalAssentDate: null,
+        royalAssentOttawaDate: null,
         url: 'https://www.parl.ca/legisinfo/en/bill/37-1/c-15',
       },
     ]);
@@ -1545,10 +1740,19 @@ describe('canparl_get_bill production contract', () => {
   });
   it('states the Ottawa source clock and UTC shape for assent and milestones', () => {
     expect(BillSummarySchema.shape.royalAssentDate.description).toBe(
-      "Royal assent as a UTC instant ending in Z (YYYY-MM-DDTHH:MM:SS[.fraction]Z), converted from LEGISinfo's Ottawa-time clock, or null; the time of day is LEGISinfo's recorded time, which can differ from when assent was signified. A value in another shape is relayed as published.",
+      "Royal assent as a UTC instant ending in Z (YYYY-MM-DDTHH:MM:SS[.fraction]Z), converted from LEGISinfo's Ottawa-time clock, or null; the time of day is LEGISinfo's recorded time, which can differ from when assent was signified. A value in another shape is relayed as published. Its Ottawa calendar date is royalAssentOttawaDate.",
     );
-    expect(getBillTool.output.shape.milestones.unwrap().description).toBe(
-      "Reading milestones as UTC instants ending in Z (YYYY-MM-DDTHH:MM:SS[.fraction]Z), converted from LEGISinfo's Ottawa-time clocks; Senate times of day are LEGISinfo's recorded times. A value in another shape is relayed as published. Royal assent is bill.royalAssentDate.",
+    const milestones = getBillTool.output.shape.milestones.unwrap();
+    expect(milestones.description).toBe(
+      "Reading milestones as UTC instants ending in Z (YYYY-MM-DDTHH:MM:SS[.fraction]Z), converted from LEGISinfo's Ottawa-time clocks, each beside <reading>OttawaDate, its Ottawa calendar date; Senate times of day are LEGISinfo's recorded times. A value in another shape is relayed as published, with a null date. Royal assent is bill.royalAssentDate and bill.royalAssentOttawaDate.",
+    );
+    const dated = (field: string) =>
+      `Ottawa calendar date (YYYY-MM-DD) of ${field}, the day of LEGISinfo's Ottawa clock; use it to date or count days, since the UTC instant's date part is the next day from 20:00 Ottawa daylight time or 19:00 standard time. Null when ${field} is null or relayed as published.`;
+    expect(BillSummarySchema.shape.royalAssentOttawaDate.description).toBe(
+      dated('royalAssentDate'),
+    );
+    expect(milestones.shape.senateFirstReadingOttawaDate.description).toBe(
+      dated('senateFirstReading'),
     );
   });
   it('describes division and stage date-times as Ottawa time without an offset', () => {

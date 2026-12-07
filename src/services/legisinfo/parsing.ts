@@ -127,27 +127,50 @@ function fromOttawa(wall: number): number | null {
   const daylightUntil = Date.UTC(year, endMonth, sunday(year, endMonth, endSunday), 2);
   return wall + (wall >= daylightFrom && wall < daylightUntil ? 4 : 5) * HOUR;
 }
+/** An official date-time as its UTC instant beside the calendar date of its Ottawa clock. */
+interface OttawaDateTime {
+  /** `YYYY-MM-DDTHH:MM:SS[.fraction]Z`, or the value as published when it cannot be read. */
+  instant: string | null;
+  /** `YYYY-MM-DD` day of the Ottawa clock; null when `instant` is null or relayed. */
+  ottawaDate: string | null;
+}
 /**
  * Express an official date-time as the UTC instant `YYYY-MM-DDTHH:MM:SS[.fraction]Z`, keeping
- * fraction digits as published. LEGISinfo's clocks are Ottawa wall time: the dossier publishes the
- * digits without an offset, and the list feed renders the same digits as if they were UTC in
- * Toronto's offset, so an offset-bearing value's UTC rendering recovers them. An offset-less list
- * value, a value in neither shape, an impossible date, and a clock before 1974 are relayed as
- * published.
+ * fraction digits as published, beside the day of its Ottawa clock. LEGISinfo's clocks are Ottawa
+ * wall time: the dossier publishes the digits without an offset, and the list feed renders the
+ * same digits as if they were UTC in Toronto's offset, so an offset-bearing value's UTC rendering
+ * recovers them. That clock's own day is the Ottawa date, in a skipped or repeated hour too; the
+ * instant's date part misses it from 20:00 daylight or 19:00 standard time, and the list's
+ * published date before 04:00 daylight or 05:00 standard time, Ottawa midnight included. An
+ * offset-less list value, a value in neither shape, an impossible date, and a clock before 1974
+ * are relayed as published, without a date.
  */
-function utcInstant(value: string | null, feed: Feed): string | null {
+function utcInstant(value: string | null, feed: Feed): OttawaDateTime {
+  const relayed = { instant: value, ottawaDate: null };
   const match = value === null ? null : DATE_TIME.exec(value);
-  if (!match || (match[3] === undefined && feed === 'list')) return value;
+  if (!match || (match[3] === undefined && feed === 'list')) return relayed;
   const [, clock = '', fraction = '', , sign, hours = '0', minutes = '0'] = match;
   const digits = Date.parse(`${clock}Z`);
-  if (Number.isNaN(digits) || new Date(digits).toISOString().slice(0, 19) !== clock) return value;
+  if (Number.isNaN(digits) || new Date(digits).toISOString().slice(0, 19) !== clock) return relayed;
   const offset = (sign === '-' ? -1 : 1) * (Number(hours) * 60 + Number(minutes)) * 60_000;
-  const instant = fromOttawa(digits - offset);
-  return instant === null ? value : `${new Date(instant).toISOString().slice(0, 19)}${fraction}Z`;
+  const wall = digits - offset;
+  const instant = fromOttawa(wall);
+  if (instant === null) return relayed;
+  return {
+    instant: `${new Date(instant).toISOString().slice(0, 19)}${fraction}Z`,
+    ottawaDate: new Date(wall).toISOString().slice(0, 10),
+  };
 }
-/** A dossier reading date-time in the same UTC representation as royal assent. */
-function reading(value: JsonValue | undefined): string | null {
-  return utcInstant(text(value), 'dossier');
+/**
+ * A dossier reading date-time as `<name>`, in the same UTC representation as royal assent, beside
+ * `<name>OttawaDate`.
+ */
+function reading<Name extends string>(name: Name, value: JsonValue | undefined) {
+  const { instant, ottawaDate } = utcInstant(text(value), 'dossier');
+  return { [name]: instant, [`${name}OttawaDate`]: ottawaDate } as Record<
+    Name | `${Name}OttawaDate`,
+    string | null
+  >;
 }
 /** Parse a complete official JSON array; HTML outages remain transient. */
 export function parseBillRecords(body: string): JsonRecord[] {
@@ -244,6 +267,7 @@ export function parseBillSummary(row: JsonRecord, feed: Feed = 'list'): BillSumm
   const identity = billIdentity(row);
   const name = text(row.LatestCompletedMajorStageNameEn);
   const chamber = reconcileChamber(row, 'LatestCompletedMajorStageChamber');
+  const assent = utcInstant(text(row.ReceivedRoyalAssentDateTime), feed);
   return {
     ...identity,
     longTitle: bilingual(row, 'LongTitle'),
@@ -255,7 +279,8 @@ export function parseBillSummary(row: JsonRecord, feed: Feed = 'list'): BillSumm
     }),
     status: text(row.StatusNameEn),
     latestMajorStage: name === null && chamber === null ? null : { name, chamber },
-    royalAssentDate: utcInstant(text(row.ReceivedRoyalAssentDateTime), feed),
+    royalAssentDate: assent.instant,
+    royalAssentOttawaDate: assent.ottawaDate,
     url: `https://www.parl.ca/legisinfo/en/bill/${identity.session}/${identity.billCode.toLowerCase()}`,
   };
 }
@@ -448,12 +473,12 @@ export function parseBillDossier(
     summary: bilingualHtml(row, 'ShortLegislativeSummary'),
     notes: bilingualHtml(row, 'Notes'),
     milestones: {
-      houseFirstReading: reading(row.PassedHouseFirstReadingDateTime),
-      houseSecondReading: reading(row.PassedHouseSecondReadingDateTime),
-      houseThirdReading: reading(row.PassedHouseThirdReadingDateTime),
-      senateFirstReading: reading(row.PassedSenateFirstReadingDateTime),
-      senateSecondReading: reading(row.PassedSenateSecondReadingDateTime),
-      senateThirdReading: reading(row.PassedSenateThirdReadingDateTime),
+      ...reading('houseFirstReading', row.PassedHouseFirstReadingDateTime),
+      ...reading('houseSecondReading', row.PassedHouseSecondReadingDateTime),
+      ...reading('houseThirdReading', row.PassedHouseThirdReadingDateTime),
+      ...reading('senateFirstReading', row.PassedSenateFirstReadingDateTime),
+      ...reading('senateSecondReading', row.PassedSenateSecondReadingDateTime),
+      ...reading('senateThirdReading', row.PassedSenateThirdReadingDateTime),
     },
     webReferences:
       records(row.WebReferences)?.map((reference) => ({

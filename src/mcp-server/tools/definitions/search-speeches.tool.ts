@@ -9,13 +9,13 @@ import {
   clampCount,
   DATE_FORMAT,
   filterFailure,
-  includesText,
   normalizeBillCode,
   normalizeDate,
   normalizeFilter,
   normalizeSession,
   normalizeSlug,
   rejectFilter,
+  textMatcher,
   validateDateRange,
 } from '@/domain/normalization.js';
 import { createRequestContext } from '@/domain/request-context.js';
@@ -410,6 +410,7 @@ export const searchSpeechesTool = tool('canparl_search_speeches', {
         language,
         offset: input.offset,
       };
+      const contentMatches = input.contains ? textMatcher(input.contains) : null;
       const accepted: Selected[] = [];
       let scanned = 0;
       let excluded = 0;
@@ -454,7 +455,7 @@ export const searchSpeechesTool = tool('canparl_search_speeches', {
           }
           // Selection precedes the text test, so contains reads the returned language.
           const selected = select(speech);
-          if (input.contains && !includesText(selected.content, input.contains)) {
+          if (contentMatches && !contentMatches(selected.content)) {
             if (selected.content === null) textless++;
             continue;
           }

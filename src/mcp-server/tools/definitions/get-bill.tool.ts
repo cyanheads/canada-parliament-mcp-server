@@ -76,6 +76,11 @@ const languageText = (what: string) =>
     .partial()
     .strict();
 const reading = (what: string) => text().describe(`${what} date-time, or null.`);
+/** The Ottawa calendar date beside a converted UTC instant field. */
+const ottawaDate = (field: string) =>
+  text().describe(
+    `Ottawa calendar date (YYYY-MM-DD) of ${field}, the day of LEGISinfo's Ottawa clock; use it to date or count days, since the UTC instant's date part is the next day from 20:00 Ottawa daylight time or 19:00 standard time. Null when ${field} is null or relayed as published.`,
+  );
 const reinstatementLink = (adjacent: 'previous' | 'next') =>
   z
     .object({
@@ -107,8 +112,9 @@ export const BillSummarySchema = z
       .nullable()
       .describe('Latest completed major stage, or null.'),
     royalAssentDate: text().describe(
-      "Royal assent as a UTC instant ending in Z (YYYY-MM-DDTHH:MM:SS[.fraction]Z), converted from LEGISinfo's Ottawa-time clock, or null; the time of day is LEGISinfo's recorded time, which can differ from when assent was signified. A value in another shape is relayed as published.",
+      "Royal assent as a UTC instant ending in Z (YYYY-MM-DDTHH:MM:SS[.fraction]Z), converted from LEGISinfo's Ottawa-time clock, or null; the time of day is LEGISinfo's recorded time, which can differ from when assent was signified. A value in another shape is relayed as published. Its Ottawa calendar date is royalAssentOttawaDate.",
     ),
+    royalAssentOttawaDate: ottawaDate('royalAssentDate'),
     url: z.string().describe('Absolute HTTPS official bill URL.'),
   })
   .strict()
@@ -425,15 +431,21 @@ export const getBillTool = tool('canparl_get_bill', {
         milestones: z
           .object({
             houseFirstReading: reading('House first reading'),
+            houseFirstReadingOttawaDate: ottawaDate('houseFirstReading'),
             houseSecondReading: reading('House second reading'),
+            houseSecondReadingOttawaDate: ottawaDate('houseSecondReading'),
             houseThirdReading: reading('House third reading'),
+            houseThirdReadingOttawaDate: ottawaDate('houseThirdReading'),
             senateFirstReading: reading('Senate first reading'),
+            senateFirstReadingOttawaDate: ottawaDate('senateFirstReading'),
             senateSecondReading: reading('Senate second reading'),
+            senateSecondReadingOttawaDate: ottawaDate('senateSecondReading'),
             senateThirdReading: reading('Senate third reading'),
+            senateThirdReadingOttawaDate: ottawaDate('senateThirdReading'),
           })
           .strict()
           .describe(
-            "Reading milestones as UTC instants ending in Z (YYYY-MM-DDTHH:MM:SS[.fraction]Z), converted from LEGISinfo's Ottawa-time clocks; Senate times of day are LEGISinfo's recorded times. A value in another shape is relayed as published. Royal assent is bill.royalAssentDate.",
+            "Reading milestones as UTC instants ending in Z (YYYY-MM-DDTHH:MM:SS[.fraction]Z), converted from LEGISinfo's Ottawa-time clocks, each beside <reading>OttawaDate, its Ottawa calendar date; Senate times of day are LEGISinfo's recorded times. A value in another shape is relayed as published, with a null date. Royal assent is bill.royalAssentDate and bill.royalAssentOttawaDate.",
           ),
         webReferences: z
           .array(
@@ -538,6 +550,9 @@ export const getBillTool = tool('canparl_get_bill', {
   async handler(input, ctx) {
     const request = createRequestContext(ctx);
     try {
+      const paginated = input.offset !== 0 || input.limit !== SECTION_LIMIT_DEFAULT;
+      if (paginated && (input.section === undefined || scalarSections.has(input.section)))
+        throw ctx.fail('invalid_bill_section');
       const limit = clampCount('limit', input.limit, 100);
       const billCode = normalizeBillCode(input.billCode);
       const service = getLegisinfoService();
@@ -568,8 +583,6 @@ export const getBillTool = tool('canparl_get_bill', {
         return { name, parent, child, value };
       });
       if (!input.section) {
-        if (input.offset !== 0 || input.limit !== SECTION_LIMIT_DEFAULT)
-          throw ctx.fail('invalid_bill_section');
         if (responseBytes(full, enrichment) <= OUTLINE_THRESHOLD_BYTES) return full;
         return {
           kind: 'outline' as const,
@@ -590,11 +603,6 @@ export const getBillTool = tool('canparl_get_bill', {
       const selected = sections.find(
         ({ name }) => name === input.section,
       ) as (typeof sections)[number];
-      if (
-        scalarSections.has(selected.name) &&
-        (input.offset !== 0 || input.limit !== SECTION_LIMIT_DEFAULT)
-      )
-        throw ctx.fail('invalid_bill_section');
       const values = Array.isArray(selected.value) ? selected.value : null;
       const end = values === null ? 0 : Math.min(values.length, input.offset + limit.value);
       const disclosure =

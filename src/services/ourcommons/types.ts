@@ -49,12 +49,20 @@ export interface Division {
 }
 /** Official recorded ballot vocabulary; nonvoters have no ballot. */
 export type RecordedBallot = 'Yea' | 'Nay' | 'Paired';
+/**
+ * Whether the House lists the member as paired in the division (`IsVotePaired`): true on every
+ * `Paired` ballot and on a `Yea` or `Nay` cast while paired, false when the flag is false, null
+ * when a `Yea` or `Nay` row omits the flag.
+ */
+export type PairedFlag = boolean | null;
 /** One recorded ballot; nonvoters are not inferred. */
 export interface VoteParticipant {
+  /** The ballot cast, from `VoteValueName`. */
   ballot: RecordedBallot;
   firstName: string;
   lastName: string;
   name: string;
+  paired: PairedFlag;
   party: string | null;
   personId: string;
   province: string | null;
@@ -66,7 +74,10 @@ export interface VoteParticipant {
  * division's whole-House tallies and document type as {@link Division} carries them.
  */
 export interface MemberVote {
+  /** The ballot cast, from `VoteValueName`. */
   ballot: RecordedBallot;
+  /** The member's own paired flag; `paired` is the division's paired tally. */
+  ballotPaired: PairedFlag;
   billCode: string | null;
   dateTime: string | null;
   documentType: string | null;

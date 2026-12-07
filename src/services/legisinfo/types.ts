@@ -20,7 +20,10 @@ export interface BillSummary {
   latestMajorStage: { name: string | null; chamber: Chamber | null } | null;
   longTitle: BilingualText;
   originatingChamber: Chamber | null;
+  /** UTC instant of LEGISinfo's Ottawa clock, or the value as published when it cannot be read. */
   royalAssentDate: string | null;
+  /** `YYYY-MM-DD` day of that Ottawa clock; null when `royalAssentDate` is null or relayed. */
+  royalAssentOttawaDate: string | null;
   session: string;
   shortTitle: BilingualText;
   status: string | null;
@@ -83,16 +86,23 @@ export interface WebReference {
   url: BilingualText;
 }
 /**
- * Reading date-times as the UTC instants of LEGISinfo's Ottawa wall clocks; royal assent is
- * `BillSummary.royalAssentDate`.
+ * Reading date-times as the UTC instants of LEGISinfo's Ottawa wall clocks, each beside
+ * `<reading>OttawaDate`, the `YYYY-MM-DD` day of that clock (null when the instant is null or
+ * relayed as published); royal assent is `BillSummary.royalAssentDate`.
  */
 export interface BillMilestones {
   houseFirstReading: string | null;
+  houseFirstReadingOttawaDate: string | null;
   houseSecondReading: string | null;
+  houseSecondReadingOttawaDate: string | null;
   houseThirdReading: string | null;
+  houseThirdReadingOttawaDate: string | null;
   senateFirstReading: string | null;
+  senateFirstReadingOttawaDate: string | null;
   senateSecondReading: string | null;
+  senateSecondReadingOttawaDate: string | null;
   senateThirdReading: string | null;
+  senateThirdReadingOttawaDate: string | null;
 }
 /** A message or amendment exchange between the chambers, from `BillStages.InterChamberMessages`. */
 export interface InterChamberMessage {
@@ -207,6 +217,8 @@ export interface BillTextSection {
   headings: string[];
   label: string | null;
   marginalNote: string | null;
+  /** Zero-based position in the body, the value a heading's `offset` names. */
+  offset: number;
   text: string | null;
 }
 /** One top-level schedule; a nested schedule is part of its text. */

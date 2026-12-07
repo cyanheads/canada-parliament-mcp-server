@@ -5,7 +5,7 @@
  * @module mcp-server/tools/definitions/_member-identity
  */
 import { JsonRpcErrorCode, McpError, timeout } from '@cyanheads/mcp-ts-core/errors';
-import { PERSON_ID, stripAccents, vocabularyKey } from '@/domain/normalization.js';
+import { foldText, PERSON_ID, stripAccents, vocabularyKey } from '@/domain/normalization.js';
 import type { RequestContext } from '@/domain/request-context.js';
 import type { Source } from '@/domain/schemas.js';
 import {
@@ -34,19 +34,34 @@ function identityName(value: string): string {
     .join(' ');
 }
 
-/**
- * Verify one profile by recorded name or published alias and official personId; existing exact
- * name/profile matches take precedence. An empty exact name page permits surname and different
- * accent-folded surname pages. Every page and the union
- * must be complete with at most three unique candidates; source failures propagate. Never
- * requests `/politicians/{personId}/`. The row is a current member's or, for a former member, the
- * all-Parliaments roster row; the rules are the same.
- */
-export async function crosswalkProfile(
+/** The profile at `slug` when it records the official name or a usable alias and lists the personId. */
+async function verifiedProfile(
+  slug: string,
   official: RosterMember,
   request: RequestContext,
   provenance: Source[],
 ): Promise<PoliticianProfile | null> {
+  const result = await getOpenParliamentService().getPolitician(slug, request);
+  provenance.push(...result.provenance);
+  const name = identityName(official.name);
+  const profile = result.data;
+  return [profile.name, ...profile.alternateNames].some((value) => identityName(value) === name) &&
+    profile.personIds?.includes(official.personId)
+    ? profile
+    : null;
+}
+
+/**
+ * Name-tier candidate slugs: the exact-name page, then, only when that page is empty and terminal,
+ * surname pages for the official surname and a different accent-folded spelling. Null when a page
+ * continues, or a page or the deduplicated union holds more than three candidates. `exact` is true
+ * when the exact-name page holds rows with exactly the official name, which then are the candidates.
+ */
+async function nameCandidates(
+  official: RosterMember,
+  request: RequestContext,
+  provenance: Source[],
+): Promise<{ exact: boolean; slugs: Set<string> } | null> {
   const service = getOpenParliamentService();
   const candidates = await service.listPoliticians(
     { include: 'all', name: official.name, limit: 4, offset: 0 },
@@ -61,7 +76,7 @@ export async function crosswalkProfile(
   // Preserve existing exact-name successes and their request count before considering variants.
   const named =
     exact.length > 0 ? exact : candidates.objects.filter((row) => identityName(row.name) === name);
-  const identifiers = new Set(named.map((row) => row.slug));
+  const slugs = new Set(named.map((row) => row.slug));
   if (candidates.objects.length === 0) {
     const surnames = new Set([official.lastName, foldAccents(official.lastName)]);
     for (const familyName of surnames) {
@@ -71,28 +86,81 @@ export async function crosswalkProfile(
       );
       provenance.push(...page.provenance);
       if (page.nextOffset !== null || page.objects.length > 3) return null;
-      for (const row of page.objects) identifiers.add(row.slug);
-      if (identifiers.size > 3) return null;
+      for (const row of page.objects) slugs.add(row.slug);
+      if (slugs.size > 3) return null;
     }
   }
-  const matches: PoliticianProfile[] = [];
-  const exactMatches: PoliticianProfile[] = [];
-  for (const slug of identifiers) {
-    const result = await service.getPolitician(slug, request);
-    provenance.push(...result.provenance);
-    if (
-      [result.data.name, ...result.data.alternateNames].some(
-        (value) => identityName(value) === name,
-      ) &&
-      result.data.personIds?.includes(official.personId)
-    ) {
-      matches.push(result.data);
-      if (exact.length > 0 && vocabularyKey(result.data.name) === vocabularyKey(official.name))
-        exactMatches.push(result.data);
-    }
+  return { exact: exact.length > 0, slugs };
+}
+
+/**
+ * The verified profile among the current list's rows for a sitting member's riding: at most three
+ * rows whose riding and province equal the roster row's under `foldText`, each verified as a name
+ * candidate is, exactly one passing. The list only narrows; the profile proves identity. A definitive
+ * miss returns null: a roster row without riding or province, a list continuation, more than three
+ * rows, or no or several verified profiles. Source failures of the list or a profile read propagate
+ * unchanged, as the name tiers' do.
+ */
+async function ridingProfile(
+  official: RosterMember,
+  request: RequestContext,
+  provenance: Source[],
+): Promise<PoliticianProfile | null> {
+  if (official.riding === null || official.province === null) return null;
+  const riding = foldText(official.riding);
+  const province = foldText(official.province);
+  const list = await getOpenParliamentService().listCurrentPoliticians(request);
+  provenance.push(...list.provenance);
+  if (list.nextOffset !== null) return null;
+  const rows = list.objects.filter(
+    (row) =>
+      row.riding !== null &&
+      row.province !== null &&
+      foldText(row.riding) === riding &&
+      foldText(row.province) === province,
+  );
+  if (rows.length > 3) return null;
+  const verified: PoliticianProfile[] = [];
+  for (const row of rows) {
+    const profile = await verifiedProfile(row.slug, official, request, provenance);
+    if (profile) verified.push(profile);
   }
-  const verified = exactMatches.length > 0 ? exactMatches : matches;
   return verified.length === 1 ? (verified[0] ?? null) : null;
+}
+
+/**
+ * Verify one profile by recorded name or published alias and official personId; existing exact
+ * name/profile matches take precedence. An empty exact name page permits surname and different
+ * accent-folded surname pages. Every page and the union must be complete with at most three unique
+ * candidates. Two or more verified profiles stay unresolved. When those tiers verify none for a
+ * sitting member (`to` null), OpenParliament's current list is read and the member's riding narrows
+ * it to candidates verified the same way ({@link ridingProfile}). Every tier's source failures
+ * propagate, NotFound included; callers decide what a failure means for their answer.
+ * At most ten OpenParliament requests: one exact-name page, two surname pages, three profiles, the
+ * current list, and three riding profiles. Never requests `/politicians/{personId}/` or filters by
+ * `parl_mp_id`. The row is a current member's or, for a former member, the all-Parliaments roster
+ * row; a former member never reaches the current list.
+ */
+export async function crosswalkProfile(
+  official: RosterMember,
+  request: RequestContext,
+  provenance: Source[],
+): Promise<PoliticianProfile | null> {
+  const candidates = await nameCandidates(official, request, provenance);
+  if (candidates) {
+    const matches: PoliticianProfile[] = [];
+    const exactMatches: PoliticianProfile[] = [];
+    for (const slug of candidates.slugs) {
+      const profile = await verifiedProfile(slug, official, request, provenance);
+      if (!profile) continue;
+      matches.push(profile);
+      if (candidates.exact && vocabularyKey(profile.name) === vocabularyKey(official.name))
+        exactMatches.push(profile);
+    }
+    const verified = exactMatches.length > 0 ? exactMatches : matches;
+    if (verified.length > 0) return verified.length === 1 ? (verified[0] ?? null) : null;
+  }
+  return official.to === null ? ridingProfile(official, request, provenance) : null;
 }
 
 /**

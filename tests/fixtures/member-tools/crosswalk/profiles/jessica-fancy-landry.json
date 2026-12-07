@@ -1,0 +1,37 @@
+{
+  "name": "Jessica Fancy-Landry",
+  "given_name": "Jessica",
+  "family_name": "Fancy-Landry",
+  "gender": "female",
+  "image": "/media/polpics/jessica-fancy-landry.jpg",
+  "other_info": {
+    "alternate_name": ["jessica fancy-landry", "jessica fancy"],
+    "parl_mp_id": ["122443"],
+    "parl_affil_id": ["317635", "319722", "324237", "319644", "330869", "333569"],
+    "favourite_word": ["rural"],
+    "favourite_word_fr": ["circonscription"]
+  },
+  "links": [
+    {
+      "url": "https://www.ourcommons.ca/members/en/jessica-fancy-landry(122443)",
+      "note": "Page on ourcommons.ca"
+    }
+  ],
+  "memberships": [
+    {
+      "url": "/politicians/memberships/4679/",
+      "start_date": "2025-04-28",
+      "end_date": null,
+      "party": { "name": { "en": "Liberal Party of Canada" }, "short_name": { "en": "Liberal" } },
+      "label": { "en": "Liberal MP for South Shore—St. Margarets" },
+      "riding": { "name": { "en": "South Shore—St. Margarets" }, "province": "NS", "id": 12010 }
+    }
+  ],
+  "url": "/politicians/jessica-fancy-landry/",
+  "related": {
+    "speeches_url": "/speeches/?politician=jessica-fancy-landry",
+    "ballots_url": "/votes/ballots/?politician=jessica-fancy-landry",
+    "sponsored_bills_url": "/bills/?sponsor_politician=jessica-fancy-landry",
+    "activity_rss_url": "/politicians/13817/rss/activity/"
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "name": "Viviane LaPointe",
+  "given_name": "Viviane",
+  "family_name": "LaPointe",
+  "gender": "female",
+  "image": "/media/polpics/viviane-lapointe_o9tfeLb.jpg",
+  "other_info": {
+    "parl_affil_id": ["317858", "319757", "282058", "278666", "279953", "309193"],
+    "alternate_name": ["viviane lapointe"],
+    "favourite_word": ["victims"],
+    "parl_mp_id": ["110663"],
+    "favourite_word_fr": ["victimes"]
+  },
+  "links": [
+    {
+      "url": "https://www.ourcommons.ca/members/en/viviane-lapointe(110663)",
+      "note": "Page on ourcommons.ca"
+    }
+  ],
+  "memberships": [
+    {
+      "url": "/politicians/memberships/4636/",
+      "start_date": "2021-09-20",
+      "end_date": null,
+      "party": { "name": { "en": "Liberal Party of Canada" }, "short_name": { "en": "Liberal" } },
+      "label": { "en": "Liberal MP for Sudbury" },
+      "riding": { "name": { "en": "Sudbury" }, "province": "ON", "id": 35103 }
+    }
+  ],
+  "url": "/politicians/viviane-lapointe/",
+  "related": {
+    "speeches_url": "/speeches/?politician=viviane-lapointe",
+    "ballots_url": "/votes/ballots/?politician=viviane-lapointe",
+    "sponsored_bills_url": "/bills/?sponsor_politician=viviane-lapointe",
+    "activity_rss_url": "/politicians/13167/rss/activity/"
+  }
+}

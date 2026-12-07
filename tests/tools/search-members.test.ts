@@ -7,11 +7,7 @@ import { PARTIES } from '@/domain/reference-catalog.js';
 import { getVoteTool } from '@/mcp-server/tools/definitions/get-vote.tool.js';
 import { searchMembersTool } from '@/mcp-server/tools/definitions/search-members.tool.js';
 import { assertMeasuredResponse } from '../fixtures/bill-tools/harness.js';
-import {
-  assertArgumentRejection,
-  assertFilterRejection,
-  type FilterRejection,
-} from '../fixtures/filter-rejection.js';
+import { assertArgumentRejection, assertFilterRejection } from '../fixtures/filter-rejection.js';
 import {
   collection,
   failure,
@@ -28,6 +24,11 @@ import {
   setup,
   teardown,
 } from '../fixtures/member-tools/harness.js';
+
+/** Text from code points, so look-alike and invisible characters read unambiguously in source. */
+const cp = (...points: number[]) => String.fromCodePoint(...points);
+const HISTORICAL_MISS =
+  "No recorded surname or full name matched; OpenParliament's historical match is case- and accent-sensitive. Retry canparl_search_members includeFormer true with a surname alone or the full recorded name in its recorded capitals and accents, or without includeFormer and with parliament (36th onward) for case- and accent-insensitive substring search.";
 
 describe('canparl_search_members production contract', () => {
   let http: ReturnType<typeof setup>;
@@ -431,18 +432,35 @@ describe('canparl_search_members production contract', () => {
     expect(wires[0]).toBeGreaterThan(24_000);
   });
   const provinces = [...Object.values(PROVINCES), ...Object.keys(PROVINCES)];
-  it.each<[Record<string, string>, FilterRejection]>([
-    [{ province: 'PQ' }, { field: 'province', rejected: 'PQ', allowed: provinces }],
-    [{ province: 'Atlantis' }, { field: 'province', rejected: 'Atlantis', allowed: provinces }],
-    [
-      { party: 'Imaginary' },
-      { field: 'party', rejected: 'Imaginary', allowed: [...PARTIES, 'Bloc', 'Green'] },
-    ],
-  ])('returns declared current-filter recovery %j', async (input, expected) => {
+  it('returns declared current-filter recovery for an unknown caucus after the roster', async () => {
     roster();
-    const result = await call(input);
+    const result = await call({ party: 'Imaginary' });
     failure(result, searchMembersTool.errors![1]!);
-    assertFilterRejection(result, expected);
+    assertFilterRejection(result, {
+      field: 'party',
+      rejected: 'Imaginary',
+      allowed: [...PARTIES, 'Bloc', 'Green'],
+    });
+    expect(http.calls.map((entry) => entry.request.url)).toEqual([rosterUrl]);
+  });
+  it.each<[string, Record<string, unknown>]>([
+    ['PQ', {}],
+    ['Atlantis', {}],
+    ['XX', { parliament: 35 }],
+    ['XX', { parliament: 41 }],
+    ['XX', { postalCode: 'K1A 0A6' }],
+    ['XX', { party: 'Imaginary' }],
+  ])('rejects province %j with %j before any request', async (province, input) => {
+    http.route(
+      { match: rosterPicker, respond: () => new Response(realRoster('picker')) },
+      { match: rosterUrl, respond: () => new Response(realRoster('current')) },
+      { match: parliamentRosterUrl(41), respond: () => new Response(realRoster('p41')) },
+      { match: postalLookupUrl('K1A0A6'), respond: () => new Response(realPostalLookup('k1a0a6')) },
+    );
+    const result = await call({ province, ...input });
+    failure(result, searchMembersTool.errors![1]!);
+    assertFilterRejection(result, { field: 'province', rejected: province, allowed: provinces });
+    expect(http.calls).toHaveLength(0);
   });
   it.each(['riding', 'province', 'party'])('rejects historical %s before network', async (key) => {
     failure(await call({ includeFormer: true, [key]: 'Ontario' }), searchMembersTool.errors![0]!);
@@ -498,6 +516,47 @@ describe('canparl_search_members production contract', () => {
       pagination: { hasMore: false, nextOffset: null },
       notice: expect.stringContaining(offset ? 'offset 0' : 'surname alone'),
     });
+  });
+  it.each([
+    [0, HISTORICAL_MISS],
+    [8, 'Retry canparl_search_members with offset 0 and the same filters.'],
+  ])(
+    'states the historical match semantics on an empty page at offset %i',
+    async (offset, notice) => {
+      page(http, '/politicians/', { limit: 25, offset, include: 'all', family_name: 'harper' }, []);
+      const data = parity(
+        await call({ includeFormer: true, name: 'harper', offset }),
+        searchMembersTool,
+      );
+      expect(data).toMatchObject({ total: null, members: [], notice });
+    },
+  );
+  it.each([
+    [`d${cp(0x02bc)}Entremont`, 'family_name', "d'Entremont", 'surname'],
+    [`Fancy${cp(0x2011)}Landry`, 'family_name', 'Fancy-Landry', 'surname'],
+    [`Chre${cp(0x0301)}tien`, 'family_name', `Chr${cp(0xe9)}tien`, 'surname'],
+    [`Stephen\t${cp(0xa0)}Harper`, 'name', 'Stephen Harper', 'full_name'],
+  ] as const)(
+    'sends %j to OpenParliament in its recorded form and echoes the typed text',
+    async (typed, key, sent, nameMode) => {
+      const url = page(
+        http,
+        '/politicians/',
+        { limit: 25, offset: 0, include: 'all', [key]: sent },
+        [{ name: sent, url: '/politicians/recorded-name/' }],
+      );
+      const data = parity(await call({ includeFormer: true, name: typed }), searchMembersTool);
+      expect(http.calls.map((entry) => entry.request.url)).toEqual([url]);
+      expect(data).toMatchObject({
+        members: [{ name: sent, slug: 'recorded-name' }],
+        appliedFilters: { includeFormer: true, name: typed, nameMode },
+      });
+    },
+  );
+  it('describes the case- and accent-sensitive historical name match', () => {
+    expect(searchMembersTool.input.shape.name.description).toBe(
+      "Official roster: literal name substring; matching ignores case, accents, dash and quote styles, and repeated whitespace. Historical: OpenParliament's exact match, case- and accent-sensitive (Chrétien, not chretien) but ignoring dash and apostrophe styles and repeated whitespace; one token is a surname and several are a full recorded name, never a substring. For case- and accent-insensitive substring search, use parliament (36th onward) instead.",
+    );
   });
   describe('parliament rosters', () => {
     const offered = ['45', '44', '43', '42', '41', '40', '39', '38', '37', '36'];

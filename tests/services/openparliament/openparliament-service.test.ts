@@ -532,4 +532,250 @@ describe('OpenParliamentService network contracts', () => {
     expect(await result).toMatchObject({ code: JsonRpcErrorCode.Timeout });
     expect(http.calls).toHaveLength(1);
   });
+
+  describe('current list', () => {
+    const listUrl = `${origin}/politicians/?include=current&limit=500&offset=0`;
+    const row = (slug: string, riding = 'Synthetic Riding') => ({
+      name: 'Synthetic Member',
+      url: `/politicians/${slug}/`,
+      current_riding: { name: { en: riding }, province: 'ON' },
+    });
+    const list = (objects: unknown[] = [row('synthetic-member')], next: string | null = null) =>
+      Response.json(page(objects, 500, 0, next));
+    /** A list response held until `release()`, or rejected when its request aborts. */
+    const held = () => {
+      let release = () => {};
+      const respond = (request: Request) =>
+        new Promise<Response>((resolve, reject) => {
+          release = () => resolve(list());
+          request.signal.addEventListener('abort', () => reject(request.signal.reason), {
+            once: true,
+          });
+        });
+      return { respond, release: () => release() };
+    };
+    /** A second call budget whose caller can cancel it. */
+    const callerBudget = () => {
+      const caller = new AbortController();
+      return { caller, budget: createRequestContext(createMockContext({ signal: caller.signal })) };
+    };
+    const outcome = <T>(promise: Promise<T>) =>
+      promise.then(
+        (value) => ({ value }),
+        (error: unknown) => ({ error }),
+      );
+
+    it('reads every current politician in one 500-row request and keeps its continuation', async () => {
+      const next = `${origin}/politicians/?include=current&limit=500&offset=500`;
+      http.route(
+        { match: listUrl, once: true, respond: list() },
+        { match: listUrl, respond: list([row('synthetic-member'), row('other')], next) },
+      );
+      const first = await settle(service.listCurrentPoliticians(budget));
+      expect(first).toMatchObject({
+        nextOffset: null,
+        objects: [
+          {
+            slug: 'synthetic-member',
+            riding: 'Synthetic Riding',
+            province: 'Ontario',
+            url: 'https://openparliament.ca/politicians/synthetic-member/',
+          },
+        ],
+        provenance: [{ source: 'openparliament', url: listUrl, cached: false }],
+      });
+      const request = http.calls[0]?.request;
+      expect(request?.url).toBe(listUrl);
+      expect(request?.redirect).toBe('manual');
+      expect(request?.headers.get('api-version')).toBe('v1');
+      expect(request?.headers.get('user-agent')).toBe('synthetic-test-agent');
+      await vi.advanceTimersByTimeAsync(900_001);
+      budget.dispose();
+      budget = createRequestContext(createMockContext());
+      const continued = await settle(service.listCurrentPoliticians(budget));
+      expect(continued.nextOffset).toBe(500);
+      expect(continued.objects.map((politician) => politician.slug)).toEqual([
+        'synthetic-member',
+        'other',
+      ]);
+    });
+
+    it('serves fifteen minutes of calls from one read with isolated rows, then reads again', async () => {
+      http.route({ match: listUrl, respond: () => list() });
+      const first = await settle(service.listCurrentPoliticians(budget));
+      const retrievedAt = first.provenance[0]?.retrievedAt;
+      if (first.objects[0]) first.objects[0].riding = 'mutated';
+      budget.dispose();
+      await vi.advanceTimersByTimeAsync(900_000 - 20_002);
+      budget = createRequestContext(createMockContext());
+      const cached = await service.listCurrentPoliticians(budget);
+      expect(cached.objects[0]?.riding).toBe('Synthetic Riding');
+      expect(cached.provenance).toEqual([
+        { source: 'openparliament', url: listUrl, retrievedAt, cached: true },
+      ]);
+      expect(http.calls).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(2);
+      expect((await settle(service.listCurrentPoliticians(budget))).provenance[0]?.cached).toBe(
+        false,
+      );
+      expect(http.calls).toHaveLength(2);
+    });
+
+    it('shares one in-flight read among concurrent callers', async () => {
+      const response = held();
+      http.route({ match: listUrl, respond: response.respond });
+      const other = callerBudget();
+      try {
+        const reads = [
+          outcome(service.listCurrentPoliticians(budget)),
+          outcome(service.listCurrentPoliticians(other.budget)),
+        ];
+        await vi.advanceTimersByTimeAsync(0);
+        response.release();
+        const [first, second] = await Promise.all(reads);
+        expect(first).toMatchObject({ value: { objects: [{ slug: 'synthetic-member' }] } });
+        expect(second).toEqual(first);
+        expect(http.calls).toHaveLength(1);
+      } finally {
+        other.budget.dispose();
+      }
+    });
+
+    it('keeps a shared read for the remaining caller when another cancels', async () => {
+      const response = held();
+      http.route({ match: listUrl, respond: response.respond });
+      const leaving = callerBudget();
+      try {
+        const left = outcome(service.listCurrentPoliticians(leaving.budget));
+        const kept = outcome(service.listCurrentPoliticians(budget));
+        await vi.advanceTimersByTimeAsync(0);
+        leaving.caller.abort();
+        expect(await left).toMatchObject({ error: { code: JsonRpcErrorCode.RequestCancelled } });
+        expect(http.calls[0]?.request.signal.aborted).toBe(false);
+        response.release();
+        expect(await kept).toMatchObject({ value: { objects: [{ slug: 'synthetic-member' }] } });
+        expect(http.calls).toHaveLength(1);
+      } finally {
+        leaving.budget.dispose();
+      }
+    });
+
+    it.each(['cancels', 'reaches its upstream deadline'])(
+      'cancels and evicts a read whose sole caller %s, so the next caller reads afresh',
+      async (ending) => {
+        const response = held();
+        http.route(
+          { match: listUrl, once: true, respond: response.respond },
+          { match: listUrl, respond: () => list([row('second-read')]) },
+        );
+        const leaving = callerBudget();
+        try {
+          if (ending !== 'cancels') await vi.advanceTimersByTimeAsync(44_000);
+          const left = outcome(service.listCurrentPoliticians(leaving.budget));
+          await vi.advanceTimersByTimeAsync(0);
+          if (ending === 'cancels') leaving.caller.abort();
+          else await vi.advanceTimersByTimeAsync(1_000);
+          expect(await left).toMatchObject({
+            error: {
+              code:
+                ending === 'cancels' ? JsonRpcErrorCode.RequestCancelled : JsonRpcErrorCode.Timeout,
+            },
+          });
+          expect(http.calls[0]?.request.signal.aborted).toBe(true);
+          budget.dispose();
+          budget = createRequestContext(createMockContext());
+          const next = await settle(service.listCurrentPoliticians(budget));
+          expect(next.objects.map((politician) => politician.slug)).toEqual(['second-read']);
+          expect(http.calls).toHaveLength(2);
+        } finally {
+          leaving.budget.dispose();
+        }
+      },
+    );
+
+    it("bounds a shared read by its own budget, not its first caller's", async () => {
+      http.route({
+        match: listUrl,
+        respond: () =>
+          new Promise<Response>((resolve) => {
+            setTimeout(() => resolve(list()), 5_000);
+          }),
+      });
+      const early = callerBudget();
+      try {
+        await vi.advanceTimersByTimeAsync(44_000);
+        budget.dispose();
+        budget = createRequestContext(createMockContext());
+        // The first caller has one second of upstream budget left; the read takes five.
+        const short = outcome(service.listCurrentPoliticians(early.budget));
+        const long = outcome(service.listCurrentPoliticians(budget));
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(await short).toMatchObject({ error: { code: JsonRpcErrorCode.Timeout } });
+        await vi.advanceTimersByTimeAsync(4_000);
+        expect(await long).toMatchObject({ value: { objects: [{ slug: 'synthetic-member' }] } });
+        expect(http.calls).toHaveLength(1);
+      } finally {
+        early.budget.dispose();
+      }
+    });
+
+    it.each<[string, () => Response, number, number]>([
+      ['HTTP 404', () => new Response('', { status: 404 }), JsonRpcErrorCode.NotFound, 1],
+      [
+        'HTTP 503 on every attempt',
+        () => new Response('', { status: 503 }),
+        JsonRpcErrorCode.ServiceUnavailable,
+        3,
+      ],
+      ['malformed JSON', () => new Response('{'), JsonRpcErrorCode.SerializationError, 1],
+    ])('fails every waiter of a read answered by %s', async (_case, respond, code, attempts) => {
+      http.route({ match: listUrl, respond });
+      const other = callerBudget();
+      try {
+        const reads = [
+          outcome(service.listCurrentPoliticians(budget)),
+          outcome(service.listCurrentPoliticians(other.budget)),
+        ];
+        await vi.advanceTimersByTimeAsync(20_001);
+        for (const read of await Promise.all(reads))
+          expect(read).toMatchObject({ error: { code } });
+        expect(http.calls).toHaveLength(attempts);
+      } finally {
+        other.budget.dispose();
+      }
+    });
+
+    it('re-reads after a failed read instead of caching the failure', async () => {
+      http.route(
+        { match: listUrl, once: true, respond: new Response('', { status: 404 }) },
+        { match: listUrl, respond: () => list() },
+      );
+      await expect(settle(service.listCurrentPoliticians(budget))).rejects.toMatchObject({
+        code: JsonRpcErrorCode.NotFound,
+      });
+      expect((await settle(service.listCurrentPoliticians(budget))).objects).toHaveLength(1);
+      expect(http.calls).toHaveLength(2);
+    });
+
+    it('serves a list retaining more than its byte ceiling without caching it', async () => {
+      // 500 rows with 1,100-character ridings estimate 706,812 bytes, over the 512 KiB ceiling.
+      const rows = Array.from({ length: 500 }, (_, i) => row(`member-${i}`, 'x'.repeat(1_100)));
+      http.route({ match: listUrl, respond: () => list(rows) });
+      expect((await settle(service.listCurrentPoliticians(budget))).objects).toHaveLength(500);
+      expect((await settle(service.listCurrentPoliticians(budget))).provenance[0]?.cached).toBe(
+        false,
+      );
+      expect(http.calls).toHaveLength(2);
+    });
+
+    it('cancels an in-flight read on dispose', async () => {
+      const response = held();
+      http.route({ match: listUrl, respond: response.respond });
+      const read = outcome(service.listCurrentPoliticians(budget));
+      await vi.advanceTimersByTimeAsync(0);
+      service.dispose();
+      expect(await read).toMatchObject({ error: { code: JsonRpcErrorCode.RequestCancelled } });
+      expect(http.calls[0]?.request.signal.aborted).toBe(true);
+    });
+  });
 });

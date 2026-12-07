@@ -297,6 +297,7 @@ describe.each([
     for (const summary of [
       billSchema.properties.bill!,
       outputOf('canparl_search_bills').properties.bills!.items,
+      outputOf('canparl_get_bill_text').properties.bill!,
     ]) {
       expect(summary.properties.latestMajorStage!.anyOf[0]!.properties.chamber).toEqual({
         anyOf: [{ type: 'string', enum: ['House', 'Senate'] }, { type: 'null' }],
@@ -305,7 +306,16 @@ describe.each([
       expect(summary.properties.royalAssentDate).toMatchObject({
         description: expect.stringContaining('UTC instant ending in Z'),
       });
+      expect(summary.properties.royalAssentOttawaDate).toMatchObject({
+        description: expect.stringContaining('Ottawa calendar date (YYYY-MM-DD)'),
+      });
     }
+    const readings = ['house', 'senate'].flatMap((chamber) =>
+      ['First', 'Second', 'Third'].map((stage) => `${chamber}${stage}Reading`),
+    );
+    expect(Object.keys(billSchema.properties.milestones!.properties)).toEqual(
+      readings.flatMap((reading) => [reading, `${reading}OttawaDate`]),
+    );
     const reference = await call('canparl_list_reference', { topic: 'sessions' });
     expect(reference.isError).not.toBe(true);
     expect(reference.structuredContent).toMatchObject({

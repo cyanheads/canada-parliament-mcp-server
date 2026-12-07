@@ -143,7 +143,15 @@ const MemberVoteSchema = z
     officialBallot: z
       .enum(BALLOTS)
       .nullable()
-      .describe('Official recorded ballot Yea, Nay, or Paired; null on OpenParliament rows.'),
+      .describe(
+        'Official recorded ballot cast, Yea, Nay, or Paired; a member who voted while paired reads Yea or Nay with officialPaired true. Null on OpenParliament rows.',
+      ),
+    officialPaired: z
+      .boolean()
+      .nullable()
+      .describe(
+        'Whether the House lists the member as paired in this division: true on every Paired ballot and on a Yea or Nay cast while paired, false when the official flag is false, null when an official Yea or Nay row omits it and on OpenParliament rows.',
+      ),
     billCode: nullableText().describe(
       'Bill code the official feed links to the division, or null; always null on OpenParliament rows.',
     ),
@@ -626,6 +634,7 @@ export const getMemberTool = tool('canparl_get_member', {
               url: row.url,
               source: 'ourcommons' as const,
               officialBallot: row.ballot,
+              officialPaired: row.ballotPaired,
               billCode: row.billCode,
               result: row.result,
               yeas: row.yeas,
@@ -725,6 +734,7 @@ export const getMemberTool = tool('canparl_get_member', {
               url: detail.url,
               source: 'openparliament' as const,
               officialBallot: null,
+              officialPaired: null,
               billCode: null,
               result: detail.result,
               yeas: detail.yeas,

@@ -11,6 +11,7 @@ import {
   parseBillText,
 } from '@/services/legisinfo/bill-text.js';
 import { billTextFixture } from '../../fixtures/bill-tools/bill-text.js';
+import { mixedContent } from '../../fixtures/bill-tools/mixed-content.js';
 import { expectLinearCpu } from '../../fixtures/cpu-timing.js';
 
 const synthetic: BillTextRequest = { session: '45-1', billCode: 'C-901', language: 'en' };
@@ -74,6 +75,7 @@ describe('parseBillText on captured bills', () => {
       },
       body: [
         {
+          offset: 0,
           label: '1',
           marginalNote: null,
           headings: ['Department of Foreign Affairs, Trade and Development Act'],
@@ -212,6 +214,10 @@ describe('parseBillText on captured bills', () => {
       'DIVISION 45 Stablecoin Act',
       'Coming into Force',
     ]);
+    // Each section carries its own body offset, the value a heading's offset points at.
+    expect(text.body.map((section) => section.offset)).toEqual([...Array(606).keys()]);
+    for (const heading of text.headings.filter(({ count }) => count > 0))
+      expect(text.body[heading.offset]?.offset).toBe(heading.offset);
     expect(text.introduction.recommendation?.split('\n')[0]).toBe('RECOMMENDATION');
     expect(text.introduction.summary).toContain('the enhanced 35% SR&ED credit');
     expect(JSON.stringify(text.introduction)).not.toContain('TABLE OF PROVISIONS');
@@ -401,6 +407,90 @@ describe('parseBillText conversion rules', () => {
       enactingClause: null,
       explanatoryNotes: 'Aside.',
     }));
+});
+
+describe('parseBillText mixed content', () => {
+  /** The text of a section whose one table holds `rows`. */
+  const tableText = (rows: string) =>
+    sectionText(`<TableGroup><table><tgroup><tbody>${rows}</tbody></tgroup></table></TableGroup>`)
+      ?.text;
+  /** The text of the one schedule of a bill in `language` whose table holds `row`. */
+  const scheduleText = (row: string, language: 'en' | 'fr') =>
+    parseBillText(
+      bill('', {
+        lang: language,
+        after: `<Schedule><TableGroup><table><tgroup><tbody>${row}</tbody></tgroup></table></TableGroup></Schedule>`,
+      }),
+      { ...synthetic, language },
+    ).schedules[0]?.text;
+
+  it.each([
+    ['45-1 C-43 English', mixedContent.c43ProvinceEn, 'en', 'Province of or Territory | '],
+    ['45-1 C-43 French', mixedContent.c43ProvinceFr, 'fr', 'Province de ou Territoire | '],
+    [
+      '42-1 C-74 English',
+      mixedContent.c74RatesEn,
+      'en',
+      'Rate of Pain and Suffering Compensation (%) | Extent of Disability (%) | Monthly Amount ($) | Lump Sum Amount ($)',
+    ],
+    [
+      '42-1 C-74 French',
+      mixedContent.c74RatesFr,
+      'fr',
+      'Taux d’indemnité (%) | Degré d’invalidité (%) | Taux mensuel ($) | Somme forfaitaire ($)',
+    ],
+  ] as const)(
+    'writes a cell’s text and the Provision beside it as two lines (%s)',
+    (_bill, row, language, expected) => expect(scheduleText(row, language)).toBe(expected),
+  );
+
+  it('keeps the no-break space published before each slash of 43-2 C-30 clause 305', () =>
+    expect(tableText(mixedContent.c30MinorEn)).toBe(
+      'minor / mineure | serious / grave | very serious / très grave | subsequent / subséquente',
+    ));
+
+  it('reads a page break between two words of 44-1 C-21 clause 37 as a space', () =>
+    expect(
+      sectionText(`<Subsection><Label>(5)</Label>${mixedContent.c21PageBreakEn}</Subsection>`)
+        ?.text,
+    ).toBe(
+      '(5) A notice given under subsection (1) in respect of a registration certificate for a prohibited firearm or a restricted firearm must specify a reasonable period during which the applicant for or holder of the registration certificate may deliver to a peace officer or a firearms officer or a chief firearms officer or otherwise lawfully dispose of the firearm to which the registration certificate relates and during which sections 91, 92 and 94 of the Criminal Code do not apply to the applicant or holder in relation to such a prohibited firearm or restricted firearm.',
+    ));
+
+  it('reads line and page breaks as one space wherever they sit in a line', () =>
+    expect(
+      sectionText(
+        '<MarginalNote>Side<LineBreak/>note</MarginalNote><Text>first<LineBreak/>second <PageBreak/> third<PageBreak/></Text>',
+      ),
+    ).toMatchObject({ marginalNote: 'Side note', text: 'first second third' }));
+
+  it('keeps an element with only inline children on one line, unchanged', () =>
+    expect(
+      tableText(
+        '<row><entry><Language xml:lang="en">minor</Language> /<Emphasis>x</Emphasis></entry><entry>1<Sup>2</Sup></entry></row>',
+      ),
+    ).toBe('minor /x | 12'));
+
+  it('routes an explanatory note inside a Text to explanatoryNotes, never text', () =>
+    expect(
+      sectionText(
+        '<Text>Enacted<ExplanatoryNote><ExplanatoryText>Aside.</ExplanatoryText></ExplanatoryNote></Text>',
+      ),
+    ).toMatchObject({ text: 'Enacted', explanatoryNotes: 'Aside.' }));
+
+  it('routes an explanatory note inside a mixed table cell to explanatoryNotes, never text', () =>
+    expect(
+      sectionText(
+        '<TableGroup><table><tgroup><tbody><row><entry>Rate<ExplanatoryNote><ExplanatoryText>Cell note.</ExplanatoryText></ExplanatoryNote></entry><entry>2</entry></row></tbody></tgroup></table></TableGroup>',
+      ),
+    ).toMatchObject({ text: 'Rate | 2', explanatoryNotes: 'Cell note.' }));
+
+  it('splits blocks out of mixed elements nested inside a block, labels and notes included', () =>
+    expect(
+      sectionText(
+        '<TableGroup><table><tgroup><tbody><row><entry>A<Provision>B<Provision><Label>(i)</Label><Text>C</Text></Provision>D<Emphasis>E<ExplanatoryNote><ExplanatoryText>Deep.</ExplanatoryText></ExplanatoryNote></Emphasis></Provision>F</entry><entry>G</entry></row></tbody></tgroup></table></TableGroup>',
+      ),
+    ).toMatchObject({ text: 'A B (i) C D E F | G', explanatoryNotes: 'Deep.' }));
 });
 
 describe('parseBillText trust', () => {
@@ -594,6 +684,22 @@ describe('parseBillText stays linear', { timeout: 0 }, () => {
     [
       'inline elements in one text',
       (n: number) => section(`<Text>${'a<Ins>b</Ins>'.repeat(n / 13)}</Text>`),
+    ],
+    [
+      'text and blocks alternating in one text',
+      (n: number) =>
+        section(`<Text>${'a<Provision><Text>b</Text></Provision>'.repeat(n / 38)}</Text>`),
+    ],
+    [
+      'mixed elements nested around inline siblings and a block',
+      (n: number) =>
+        section(
+          `<Text>${'<a>x'.repeat(80)}${'<i>zzzzzzzzz</i>'.repeat(n / 16)}<Text>y</Text>${'</a>'.repeat(80)}</Text>`,
+        ),
+    ],
+    [
+      'page breaks in one text',
+      (n: number) => section(`<Text>${'a<PageBreak/>'.repeat(n / 13)}</Text>`),
     ],
     [
       'a repeated opener with no closer',

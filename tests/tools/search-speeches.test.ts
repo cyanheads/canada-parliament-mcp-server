@@ -11,6 +11,12 @@ import {
   assertFilterRejection,
   type FilterRejection,
 } from '../fixtures/filter-rejection.js';
+import {
+  currentListUrl,
+  realCrosswalkRoster,
+  realCurrentList,
+  routeCapturedMember,
+} from '../fixtures/member-tools/crosswalk.js';
 import { parliamentRosterUrl, realRoster } from '../fixtures/member-tools/harness.js';
 import {
   actor,
@@ -1587,6 +1593,51 @@ describe('canparl_search_speeches speaker identity', () => {
       "Speaker OpenParliament slug or exact politician path/HTTPS URL (member.slug from canparl_get_member, or an includeFormer canparl_search_members row), or a current MP's official personId. A digit-only value equal to a current personId, or its /politicians/<digits>/ path or profile URL, is read as that personId. Any other digit-only value is an OpenParliament ID; a notice names the former MP whose personId it also is.",
     );
   });
+  it('fails with the source timeout, not speech_entity_not_found, when the current-list read never answers', async () => {
+    roster(2897);
+    candidates([]);
+    const surnamePage = `${api}/politicians/?limit=4&offset=0&include=all&family_name=Example`;
+    http.route(
+      {
+        match: surnamePage,
+        respond: Response.json({
+          objects: [],
+          pagination: { offset: 0, limit: 4, next_url: null },
+        }),
+      },
+      {
+        match: currentListUrl,
+        respond: (request) =>
+          new Promise<Response>((_resolve, reject) => {
+            request.signal.addEventListener('abort', () => reject(request.signal.reason), {
+              once: true,
+            });
+          }),
+      },
+    );
+    const pending = runToolContract(searchSpeechesTool, {
+      dateFrom: '2026-10-01',
+      politician: '2897',
+    });
+    await vi.advanceTimersByTimeAsync(44_000);
+    const result = await pending;
+    expect(result.isError).toBe(true);
+    const { error } = result.structuredContent as {
+      error: { code: number; data: Record<string, unknown> };
+    };
+    expect(error).toMatchObject({
+      code: JsonRpcErrorCode.Timeout,
+      data: { reason: 'retry_deadline_exceeded' },
+    });
+    expect(error.data.retryable).not.toBe(false);
+    expect(JSON.stringify(result.content)).not.toContain('not retryable');
+    expect(
+      urls()
+        .filter((url) => url.startsWith(api))
+        .slice(0, 3),
+    ).toEqual([namePage, surnamePage, currentListUrl]);
+    expect(urls().some((url) => new URL(url).pathname === '/speeches/')).toBe(false);
+  });
   it.each([
     ['no candidate', [] as string[], false],
     ['several verified candidates', [actor, '/politicians/river-example-2/'], false],
@@ -1606,14 +1657,36 @@ describe('canparl_search_speeches speaker identity', () => {
           }),
         });
       for (const path of paths) politician(path, { other_info: { parl_mp_id: ['2897'] } });
+      // The captured current list holds no row for the synthetic riding.
+      http.route({ match: currentListUrl, respond: () => Response.json(realCurrentList()) });
       failure(await call({ politician: '2897' }), notFound);
+      // Two verified candidates stay ambiguous without the list; no verified candidate reads it.
       expect(urls().filter((url) => url.startsWith(api))).toEqual([
         namePage,
         ...(!paths.length ? [surnamePage] : []),
         ...(next ? [] : paths.map((path) => `${api}${path}`)),
+        ...(paths.length === 2 ? [] : [currentListUrl]),
       ]);
     },
   );
+  it('scans by the captured Amanpreet Gill, verified through his riding on the current list', async () => {
+    http.route({ match: rosterUrl, respond: () => new Response(realCrosswalkRoster()) });
+    http.route({ match: currentListUrl, respond: () => Response.json(realCurrentList()) });
+    const sequence = routeCapturedMember(http, '123418');
+    const gill = '/politicians/amanpreet-gill/';
+    pages(http, [speech(1, { politician_url: gill })], {
+      politician: gill,
+      time__gte: '2026-10-01',
+    });
+    expect(parity(await call({ politician: '123418' }), searchSpeechesTool)).toMatchObject({
+      speeches: [{ politician: 'amanpreet-gill' }],
+      appliedFilters: { politician: 'amanpreet-gill', politicianName: 'Amanpreet S. Gill' },
+    });
+    expect(urls().filter((url) => !new URL(url).pathname.startsWith('/speeches/'))).toEqual([
+      rosterUrl,
+      ...sequence,
+    ]);
+  });
   it('keeps a numeric politician absent from the roster as an OpenParliament ID, read after the roster', async () => {
     roster(1);
     everyone();

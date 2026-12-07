@@ -1,4 +1,5 @@
 /** @fileoverview Synthetic House HTTP fixtures and production rendering oracle. @module tests/fixtures/vote-tools/harness */
+import { readFileSync } from 'node:fs';
 import { createFetchMock } from '@cyanheads/mcp-ts-core/testing';
 import { expect, vi } from 'vitest';
 import { disposeLegisinfoService, initLegisinfoService } from '@/services/legisinfo/index.js';
@@ -17,6 +18,17 @@ export const votesUrl = (session = '45-1') => `${votePicker}/xml?s=${session}`;
 export const detailUrl = (session = '45-1', number = 901) =>
   `${votePicker}/${session.replace('-', '/')}/${number}/xml`;
 export const rosterUrl = 'https://www.ourcommons.ca/Members/en/search/xml';
+/**
+ * Captured OurCommons 44-1 participant feeds `/Members/en/votes/44/1/{number}/xml` (2026-12-07),
+ * whole and verbatim. Every row carries all three `IsVote*` flags. #321: 320 rows, 168 Yea, 142 Nay
+ * (63908 Généreux and 89139 Liepert flagged paired), 10 Paired; official 168/142/12. #323: 315
+ * rows, 301 Yea (89139 Liepert flagged paired), 1 Nay, 13 Paired; official 301/1/14.
+ */
+export const realParticipants = (number: 321 | 323): string =>
+  readFileSync(new URL(`./participants/44-1-${number}.xml`, import.meta.url), 'utf8');
+/** The captured root and the verbatim #323 and #321 rows of `/Members/en/votes/xml?s=44-1` (2026-12-07). */
+export const realVotes44 = (): string =>
+  readFileSync(new URL('./sessions/44-1.xml', import.meta.url), 'utf8');
 
 /** Escape synthetic text at the XML network boundary. */
 export function xml(fields: Record<string, unknown>): string {
@@ -59,7 +71,8 @@ export const rawPerson = (id = 1, extra: Record<string, unknown> = {}) => ({
 export function collection(root: string, child: string, rows: Record<string, unknown>[]): string {
   return `<${root}>${rows.map((row) => `<${child}>${xml(row)}</${child}>`).join('')}</${root}>`;
 }
-export function setup() {
+/** Install the HTTP fake and services, with `pickerSessions` as the division picker's choices. */
+export function setup(pickerSessions = ['45-1', '38-1', '46-2']) {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-10-20T00:00:00Z'));
   const unexpected: string[] = [];
@@ -75,7 +88,7 @@ export function setup() {
   http.route({
     match: votePicker,
     respond: new Response(
-      ['45-1', '38-1', '46-2']
+      pickerSessions
         .map((value) => `<a data-input="parlSession" data-value="${value}">${value}</a>`)
         .join(''),
     ),

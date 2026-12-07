@@ -51,6 +51,8 @@ const LINES = new Set([
 ]);
 /** Elements whose text opens the next line instead of standing alone. */
 const PREFIXES = new Set(['Label', 'FormulaTerm']);
+/** Empty elements that end a printed line or page: a word boundary inside a line. */
+const BREAKS = new Set(['LineBreak', 'PageBreak']);
 const INTRODUCTION: Record<string, keyof Omit<BillTextIntroduction, 'explanatoryNotes'> | null> = {
   Recommendation: 'recommendation',
   Summary: 'summary',
@@ -96,13 +98,14 @@ function blank(text: string): boolean {
 function clean(text: string): string | null {
   return text.replace(/[\t\n\r ]+/g, ' ').trim() || null;
 }
-/** Decoded text of every descendant text node, in document order. */
+/** Decoded text of every descendant text node, in document order; a line or page break is a space. */
 function inline(nodes: XmlNode[]): string {
   const parts: string[] = [];
   const visit = (list: XmlNode[]) => {
     for (const node of list) {
       const name = nameOf(node);
       if (name === '#text') parts.push(decodeXmlEntities(raw(node), invalidResponse));
+      else if (BREAKS.has(name)) parts.push(' ');
       else visit(kids(node, name));
     }
   };
@@ -111,6 +114,26 @@ function inline(nodes: XmlNode[]): string {
 }
 function hasText(nodes: XmlNode[]): boolean {
   return nodes.some((node) => nameOf(node) === '#text' && !blank(raw(node)));
+}
+/** Each element's block test, computed once: nested mixed elements would otherwise re-walk it. */
+const blocks = new WeakMap<XmlNode, boolean>();
+/**
+ * An element that writes lines of its own: a line element, an explanatory note, or a table row, or
+ * one holding any of them. Anything else is inline markup, read as part of the surrounding line.
+ */
+function isBlock(node: XmlNode): boolean {
+  const name = nameOf(node);
+  if (name === '#text') return false;
+  let block = blocks.get(node);
+  if (block === undefined) {
+    block =
+      LINES.has(name) ||
+      name === 'ExplanatoryNote' ||
+      name === 'row' ||
+      kids(node, name).some(isBlock);
+    blocks.set(node, block);
+  }
+  return block;
 }
 /** Element children by name; non-blank text at this structural level is invalid. */
 function elements(nodes: XmlNode[]): [string, XmlNode][] {
@@ -183,8 +206,20 @@ function write(nodes: XmlNode[], out: Writer): void {
         return content.lines.join(' ');
       });
       emit(out, cells.some(Boolean) ? cells.join(' | ') : null);
-    } else if (LINES.has(name) || hasText(children)) emit(out, clean(inline(children)));
-    else {
+    } else if (LINES.has(name) || hasText(children)) {
+      // Text and inline children run together as one line; each block child writes its own lines.
+      let run: XmlNode[] = [];
+      for (const child of children) {
+        if (!isBlock(child)) {
+          run.push(child);
+          continue;
+        }
+        emit(out, clean(inline(run)));
+        run = [];
+        write([child], out);
+      }
+      emit(out, clean(inline(run)));
+    } else {
       // A label this element set, or an inherited one it extended, ends with the element; one it
       // left untouched still opens the parent's next line.
       const version = out.version;
@@ -331,6 +366,7 @@ function body(node: XmlNode): { body: BillTextSection[]; headings: BillTextHeadi
         children.filter((part) => part !== label && part !== marginalNote),
       );
       sections.push({
+        offset: sections.length,
         label: lineOf(label, 'Label'),
         marginalNote: lineOf(marginalNote, 'MarginalNote'),
         headings: open.flatMap(({ path }) => (path === null ? [] : [path])),

@@ -6,13 +6,13 @@ import {
   clampCount,
   DATE_FORMAT,
   filterFailure,
-  includesText,
   normalizeBillCode,
   normalizeDate,
   normalizeFilter,
   normalizeSession,
   normalizeVocabulary,
   paginate,
+  textMatcher,
   validateDateRange,
 } from '@/domain/normalization.js';
 import {
@@ -164,9 +164,6 @@ export const searchVotesTool = tool('canparl_search_votes', {
       } catch (error) {
         throw ctx.fail('unsupported_vote_session', ...filterFailure(error));
       }
-      const resolved = await getLegisinfoService().resolveSession(requested, request);
-      const session = resolved.data;
-      const provenance = [...resolved.provenance];
       let dateFrom: string | undefined;
       let dateTo: string | undefined;
       try {
@@ -176,6 +173,9 @@ export const searchVotesTool = tool('canparl_search_votes', {
       } catch (error) {
         throw ctx.fail('invalid_date_range', ...filterFailure(error));
       }
+      const resolved = await getLegisinfoService().resolveSession(requested, request);
+      const session = resolved.data;
+      const provenance = [...resolved.provenance];
       const result = await getOurCommonsService().listVotes(session, request);
       provenance.push(...result.provenance);
       let billCode: string | null;
@@ -202,6 +202,7 @@ export const searchVotesTool = tool('canparl_search_votes', {
       } catch (error) {
         throw ctx.fail('invalid_vote_filter', ...filterFailure(error));
       }
+      const subjectMatches = input.subjectContains ? textMatcher(input.subjectContains) : null;
       const filtered = result.data
         .filter(
           (row) =>
@@ -210,7 +211,7 @@ export const searchVotesTool = tool('canparl_search_votes', {
             (!documentType || row.documentType === documentType) &&
             (!dateFrom || (row.dateTime !== null && row.dateTime.slice(0, 10) >= dateFrom)) &&
             (!dateTo || (row.dateTime !== null && row.dateTime.slice(0, 10) <= dateTo)) &&
-            (!input.subjectContains || includesText(row.subject, input.subjectContains)),
+            (!subjectMatches || subjectMatches(row.subject)),
         )
         .sort((a, b) => (b.dateTime ?? '').localeCompare(a.dateTime ?? '') || b.number - a.number);
       const page = paginate(filtered, input.offset, limit.value);

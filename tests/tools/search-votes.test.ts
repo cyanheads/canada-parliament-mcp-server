@@ -283,12 +283,6 @@ describe('canparl_search_votes production contract', () => {
         allowed: [...VOTE_DOCUMENT_TYPES, 'Historical category'],
       },
     ],
-    [{ dateFrom: '2026-02-30' }, { field: 'dateFrom', rejected: '2026-02-30', shape: date }],
-    [
-      { dateFrom: '2026-10-20', dateTo: '2026-10-19' },
-      { field: 'dateFrom', rejected: '2026-10-2', shape: 'Expected a date no later than dateTo' },
-    ],
-    [{ dateTo: '2026-13-01' }, { field: 'dateTo', rejected: '2026-13-01', shape: date }],
     [
       { session: '35-2' },
       {
@@ -300,15 +294,40 @@ describe('canparl_search_votes production contract', () => {
     ],
   ])('returns declared reason and recovery for %j', async (input, expected) => {
     votes(http, rows);
-    const reason =
-      'session' in input
-        ? 'unsupported_vote_session'
-        : 'dateFrom' in input || 'dateTo' in input
-          ? 'invalid_date_range'
-          : 'invalid_vote_filter';
+    const reason = 'session' in input ? 'unsupported_vote_session' : 'invalid_vote_filter';
     const result = await call({ session: '45-1', ...input });
     failure(result, searchVotesTool.errors!.find((error) => error.reason === reason)!);
     assertFilterRejection(result, expected);
+  });
+  const dateRejections: [Record<string, string>, FilterRejection][] = [
+    [{ dateFrom: '2026-02-30' }, { field: 'dateFrom', rejected: '2026-02-30', shape: date }],
+    [
+      { dateFrom: '2026-10-20', dateTo: '2026-10-19' },
+      { field: 'dateFrom', rejected: '2026-10-2', shape: 'Expected a date no later than dateTo' },
+    ],
+    [{ dateTo: '2026-13-01' }, { field: 'dateTo', rejected: '2026-13-01', shape: date }],
+    [{ dateFrom: '2024-02-30' }, { field: 'dateFrom', rejected: '2024-02-30', shape: date }],
+    [
+      { dateFrom: '2026-02-30', result: 'Imaginary' },
+      { field: 'dateFrom', rejected: '2026-02-30', shape: date },
+    ],
+  ];
+  it.each<[string, Record<string, unknown>]>([
+    ['a listed session', { session: '45-1' }],
+    ['an omitted session', {}],
+    ['a session absent from the division picker', { session: '35-2' }],
+  ])('rejects every invalid date range before any request for %s', async (_case, session) => {
+    http.route({ match: current, respond: Response.json([rawBill()]) });
+    votes(http, rows);
+    for (const [input, expected] of dateRejections) {
+      const result = await call({ ...session, ...input });
+      failure(
+        result,
+        searchVotesTool.errors!.find((error) => error.reason === 'invalid_date_range')!,
+      );
+      assertFilterRejection(result, expected);
+    }
+    expect(http.calls).toHaveLength(0);
   });
   it.each(['45-0', '9007199254740992-1'])(
     'rejects malformed session %j as unsupported_vote_session before HTTP',

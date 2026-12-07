@@ -1,0 +1,2576 @@
+{
+  "objects": [
+    {
+      "name": "Ziad Aboultaif",
+      "url": "/politicians/ziad-aboultaif/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "AB", "name": { "en": "Edmonton Manning" } },
+      "image": "/media/polpics/ziad-aboultaif_3dcSavL.jpg"
+    },
+    {
+      "name": "Burton Bailey",
+      "url": "/politicians/burton-bailey/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "AB", "name": { "en": "Red Deer" } },
+      "image": "/media/polpics/burton-bailey.jpg"
+    },
+    {
+      "name": "John Barlow",
+      "url": "/politicians/john-barlow/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "AB", "name": { "en": "Foothills" } },
+      "image": "/media/polpics/john-barlow_tFTSG4S.jpg"
+    },
+    {
+      "name": "David Bexte",
+      "url": "/politicians/david-bexte/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "AB", "name": { "en": "Bow River" } },
+      "image": "/media/polpics/david-bexte.jpg"
+    },
+    {
+      "name": "Blaine Calkins",
+      "url": "/politicians/blaine-calkins/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "AB", "name": { "en": "Ponoka\u2014Didsbury" } },
+      "image": "/media/polpics/blaine-calkins_t74S0vp.jpg"
+    },
+    {
+      "name": "Michael Cooper",
+      "url": "/politicians/michael-cooper/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "AB", "name": { "en": "St. Albert\u2014Sturgeon River" } },
+      "image": "/media/polpics/michael-cooper_hEG4Qm0.jpg"
+    },
+    {
+      "name": "Kerry Diotte",
+      "url": "/politicians/kerry-diotte/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "AB", "name": { "en": "Edmonton Griesbach" } },
+      "image": "/media/polpics/kerry-diotte.jpg"
+    },
+    {
+      "name": "Garnett Genuis",
+      "url": "/politicians/garnett-genuis/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "AB",
+        "name": { "en": "Sherwood Park\u2014Fort Saskatchewan" }
+      },
+      "image": "/media/polpics/garnett-genuis_vqnhdXK.jpg"
+    },
+    {
+      "name": "Dalwinder Gill",
+      "url": "/politicians/dalwinder-gill/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "AB", "name": { "en": "Calgary McKnight" } },
+      "image": "/media/polpics/dalwinder-gill.jpg"
+    },
+    {
+      "name": "Amanpreet S. Gill",
+      "url": "/politicians/amanpreet-gill/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "AB", "name": { "en": "Calgary Skyview" } },
+      "image": "/media/polpics/amanpreet-gill.jpg"
+    },
+    {
+      "name": "Laila Goodridge",
+      "url": "/politicians/laila-goodridge/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "AB", "name": { "en": "Fort McMurray\u2014Cold Lake" } },
+      "image": "/media/polpics/laila-goodridge_MmckqkI.jpg"
+    },
+    {
+      "name": "Jasraj Singh Hallan",
+      "url": "/politicians/jasraj-singh-hallan/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "AB", "name": { "en": "Calgary East" } },
+      "image": "/media/polpics/jasraj-singh-hallan_oHJa6Xn.jpg"
+    },
+    {
+      "name": "Corey Hogan",
+      "url": "/politicians/corey-hogan/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "AB", "name": { "en": "Calgary Confederation" } },
+      "image": "/media/polpics/corey-hogan.jpg"
+    },
+    {
+      "name": "Matt Jeneroux",
+      "url": "/politicians/matt-jeneroux/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "AB", "name": { "en": "Edmonton Riverbend" } },
+      "image": "/media/polpics/matt-jeneroux_OgxuRbE.jpg"
+    },
+    {
+      "name": "Pat Kelly",
+      "url": "/politicians/pat-kelly/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "AB", "name": { "en": "Calgary Crowfoot" } },
+      "image": "/media/polpics/pat-kelly_fB11AkF.jpg"
+    },
+    {
+      "name": "Tom Kmiec",
+      "url": "/politicians/tom-kmiec/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "AB", "name": { "en": "Calgary Shepard" } },
+      "image": "/media/polpics/tom-kmiec_tY76Tax.jpg"
+    },
+    {
+      "name": "Stephanie Kusie",
+      "url": "/politicians/stephanie-kusie/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "AB", "name": { "en": "Calgary Midnapore" } },
+      "image": "/media/polpics/stephanie-kusie_3MoKbfO.jpg"
+    },
+    {
+      "name": "Mike Lake",
+      "url": "/politicians/mike-lake/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "AB", "name": { "en": "Leduc\u2014Wetaskiwin" } },
+      "image": "/media/polpics/mike-lake_ooUhQQ5.jpg"
+    },
+    {
+      "name": "Dane Lloyd",
+      "url": "/politicians/dane-lloyd/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "AB", "name": { "en": "Parkland" } },
+      "image": "/media/polpics/dane-lloyd_J5Ftt79.jpg"
+    },
+    {
+      "name": "Jagsharan Singh Mahal",
+      "url": "/politicians/jagsharan-singh-mahal/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "AB", "name": { "en": "Edmonton Southeast" } },
+      "image": "/media/polpics/jagsharan-singh-mahal.jpg"
+    },
+    {
+      "name": "Shuv Majumdar",
+      "url": "/politicians/shuv-majumdar/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "AB", "name": { "en": "Calgary Heritage" } },
+      "image": "/media/polpics/shuv-majumdar_p7RQpOY.jpg"
+    },
+    {
+      "name": "Kelly McCauley",
+      "url": "/politicians/kelly-mccauley/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "AB", "name": { "en": "Edmonton West" } },
+      "image": "/media/polpics/kelly-mccauley_UswpDJM.jpg"
+    },
+    {
+      "name": "David McKenzie",
+      "url": "/politicians/david-mckenzie/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "AB", "name": { "en": "Calgary Signal Hill" } },
+      "image": "/media/polpics/david-mckenzie.jpg"
+    },
+    {
+      "name": "Greg McLean",
+      "url": "/politicians/greg-mclean/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "AB", "name": { "en": "Calgary Centre" } },
+      "image": "/media/polpics/greg-mclean_fS5jKDT.jpg"
+    },
+    {
+      "name": "Heather McPherson",
+      "url": "/politicians/heather-mcpherson/",
+      "current_party": { "short_name": { "en": "NDP" } },
+      "current_riding": { "province": "AB", "name": { "en": "Edmonton Strathcona" } },
+      "image": "/media/polpics/heather-mcpherson_3jUAo6s.jpg"
+    },
+    {
+      "name": "Billy Morin",
+      "url": "/politicians/billy-morin/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "AB", "name": { "en": "Edmonton Northwest" } },
+      "image": "/media/polpics/billy-morin.jpg"
+    },
+    {
+      "name": "Glen Motz",
+      "url": "/politicians/glen-motz/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "AB",
+        "name": { "en": "Medicine Hat\u2014Cardston\u2014Warner" }
+      },
+      "image": "/media/polpics/glen-motz_lp8kzec.jpg"
+    },
+    {
+      "name": "Eleanor Olszewski",
+      "url": "/politicians/eleanor-olszewski/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "AB", "name": { "en": "Edmonton Centre" } },
+      "image": "/media/polpics/eleanor-olszewski.jpg"
+    },
+    {
+      "name": "Pierre Poilievre",
+      "url": "/politicians/pierre-poilievre/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "AB", "name": { "en": "Battle River\u2014Crowfoot" } },
+      "image": "/media/polpics/pierre-poilievre_e9wj39K.jpg"
+    },
+    {
+      "name": "Michelle Rempel",
+      "url": "/politicians/michelle-rempel/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "AB", "name": { "en": "Calgary Nose Hill" } },
+      "image": "/media/polpics/michelle-rempel_LRH8jLL.jpg"
+    },
+    {
+      "name": "Blake Richards",
+      "url": "/politicians/blake-richards/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "AB", "name": { "en": "Airdrie\u2014Cochrane" } },
+      "image": "/media/polpics/blake-richards_iIELzWa.jpg"
+    },
+    {
+      "name": "William Stevenson",
+      "url": "/politicians/william-stevenson/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "AB", "name": { "en": "Yellowhead" } },
+      "image": "/media/polpics/william-stevenson.jpg"
+    },
+    {
+      "name": "Shannon Stubbs",
+      "url": "/politicians/shannon-stubbs/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "AB", "name": { "en": "Lakeland" } },
+      "image": "/media/polpics/shannon-stubbs_g6YvB9S.jpg"
+    },
+    {
+      "name": "Rachael Thomas",
+      "url": "/politicians/rachael-harder/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "AB", "name": { "en": "Lethbridge" } },
+      "image": "/media/polpics/rachael-harder_1om9WRp.jpg"
+    },
+    {
+      "name": "Tim Uppal",
+      "url": "/politicians/tim-uppal/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "AB", "name": { "en": "Edmonton Gateway" } },
+      "image": "/media/polpics/tim-uppal.jpg"
+    },
+    {
+      "name": "Arnold Viersen",
+      "url": "/politicians/arnold-viersen/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "AB", "name": { "en": "Peace River\u2014Westlock" } },
+      "image": "/media/polpics/arnold-viersen_6CudC0g.jpg"
+    },
+    {
+      "name": "Chris Warkentin",
+      "url": "/politicians/chris-warkentin/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "AB", "name": { "en": "Grande Prairie" } },
+      "image": "/media/polpics/chris-warkentin_gyk6AMY.jpg"
+    },
+    {
+      "name": "Dan Albas",
+      "url": "/politicians/dan-albas/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "BC",
+        "name": { "en": "Okanagan Lake West\u2014South Kelowna" }
+      },
+      "image": "/media/polpics/dan-albas_iZt3rCI.jpg"
+    },
+    {
+      "name": "Scott Anderson",
+      "url": "/politicians/scott-anderson/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "BC",
+        "name": { "en": "Vernon\u2014Lake Country\u2014Monashee" }
+      },
+      "image": "/media/polpics/scott-anderson.jpg"
+    },
+    {
+      "name": "Mel Arnold",
+      "url": "/politicians/mel-arnold/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "BC",
+        "name": { "en": "Kamloops\u2014Shuswap\u2014Central Rockies" }
+      },
+      "image": "/media/polpics/mel-arnold_PNDz2at.jpg"
+    },
+    {
+      "name": "Chak Au",
+      "url": "/politicians/chak-au/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "BC", "name": { "en": "Richmond Centre\u2014Marpole" } },
+      "image": "/media/polpics/chak-au.jpg"
+    },
+    {
+      "name": "Parm Bains",
+      "url": "/politicians/parm-bains/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "BC", "name": { "en": "Richmond East\u2014Steveston" } },
+      "image": "/media/polpics/parm-bains_rT8f47A.jpg"
+    },
+    {
+      "name": "Terry Beech",
+      "url": "/politicians/terry-beech/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "BC", "name": { "en": "Burnaby North\u2014Seymour" } },
+      "image": "/media/polpics/terry-beech_xOBtecB.jpg"
+    },
+    {
+      "name": "Braeden Caley",
+      "url": "/politicians/braeden-caley/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "BC", "name": { "en": "North Vancouver\u2014Capilano" } },
+      "image": null
+    },
+    {
+      "name": "Frank Caputo",
+      "url": "/politicians/frank-caputo/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "BC",
+        "name": { "en": "Kamloops\u2014Thompson\u2014Nicola" }
+      },
+      "image": "/media/polpics/frank-caputo_s5UWIiX.jpg"
+    },
+    {
+      "name": "Wade Chang",
+      "url": "/politicians/wade-chang/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "BC", "name": { "en": "Burnaby Central" } },
+      "image": "/media/polpics/wade-chang.jpg"
+    },
+    {
+      "name": "Marc Dalton",
+      "url": "/politicians/marc-dalton/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "BC", "name": { "en": "Pitt Meadows\u2014Maple Ridge" } },
+      "image": "/media/polpics/marc-dalton_UHruroF.jpg"
+    },
+    {
+      "name": "Don Davies",
+      "url": "/politicians/don-davies/",
+      "current_party": { "short_name": { "en": "NDP" } },
+      "current_riding": { "province": "BC", "name": { "en": "Vancouver Kingsway" } },
+      "image": "/media/polpics/don-davies_ohXvBAV.jpg"
+    },
+    {
+      "name": "Sukh Dhaliwal",
+      "url": "/politicians/sukh-dhaliwal/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "BC", "name": { "en": "Surrey Newton" } },
+      "image": "/media/polpics/sukh-dhaliwal_VvLwaa8.jpg"
+    },
+    {
+      "name": "Todd Doherty",
+      "url": "/politicians/todd-doherty/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "BC",
+        "name": { "en": "Cariboo\u2014Prince George\u2014Omineca" }
+      },
+      "image": "/media/polpics/todd-doherty_SIVOXVc.jpg"
+    },
+    {
+      "name": "Hedy Fry",
+      "url": "/politicians/hedy-fry/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "BC", "name": { "en": "Vancouver Centre" } },
+      "image": "/media/polpics/hedy-fry_jkIxlps.jpg"
+    },
+    {
+      "name": "Stephen Fuhr",
+      "url": "/politicians/stephen-fuhr/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "BC", "name": { "en": "Kelowna" } },
+      "image": "/media/polpics/stephen-fuhr.jpg"
+    },
+    {
+      "name": "Sukhman Gill",
+      "url": "/politicians/sukhman-gill/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "BC", "name": { "en": "Abbotsford\u2014South Langley" } },
+      "image": "/media/polpics/sukhman-gill.jpg"
+    },
+    {
+      "name": "Wade Grant",
+      "url": "/politicians/wade-grant/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "BC", "name": { "en": "Vancouver Quadra" } },
+      "image": "/media/polpics/wade-grant.jpg"
+    },
+    {
+      "name": "Will Greaves",
+      "url": "/politicians/will-greaves/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "BC", "name": { "en": "Victoria" } },
+      "image": "/media/polpics/will-greaves.jpg"
+    },
+    {
+      "name": "Aaron Gunn",
+      "url": "/politicians/aaron-gunn/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "BC", "name": { "en": "North Island\u2014Powell River" } },
+      "image": "/media/polpics/aaron-gunn.jpg"
+    },
+    {
+      "name": "Tamara Jansen",
+      "url": "/politicians/tamara-jansen/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "BC", "name": { "en": "Cloverdale\u2014Langley City" } },
+      "image": "/media/polpics/tamara-jansen.jpg"
+    },
+    {
+      "name": "Gord Johns",
+      "url": "/politicians/gord-johns/",
+      "current_party": { "short_name": { "en": "NDP" } },
+      "current_riding": { "province": "BC", "name": { "en": "Courtenay\u2014Alberni" } },
+      "image": "/media/polpics/gord-johns_SQvTLGE.jpg"
+    },
+    {
+      "name": "Jeff Kibble",
+      "url": "/politicians/jeff-kibble/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "BC",
+        "name": { "en": "Cowichan\u2014Malahat\u2014Langford" }
+      },
+      "image": "/media/polpics/jeff-kibble.jpg"
+    },
+    {
+      "name": "Ernie Klassen",
+      "url": "/politicians/ernie-klassen/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "BC", "name": { "en": "South Surrey\u2014White Rock" } },
+      "image": "/media/polpics/ernie-klassen.jpg"
+    },
+    {
+      "name": "Helena Konanz",
+      "url": "/politicians/helena-konanz/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "BC",
+        "name": { "en": "Similkameen\u2014South Okanagan\u2014West Kootenay" }
+      },
+      "image": "/media/polpics/helena-konanz.jpg"
+    },
+    {
+      "name": "Tamara Kronis",
+      "url": "/politicians/tamara-kronis/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "BC", "name": { "en": "Nanaimo\u2014Ladysmith" } },
+      "image": "/media/polpics/tamara-kronis.jpg"
+    },
+    {
+      "name": "Jenny Kwan",
+      "url": "/politicians/jenny-kwan/",
+      "current_party": { "short_name": { "en": "NDP" } },
+      "current_riding": { "province": "BC", "name": { "en": "Vancouver East" } },
+      "image": "/media/polpics/jenny-kwan_P0umi60.jpg"
+    },
+    {
+      "name": "Elizabeth May",
+      "url": "/politicians/elizabeth-may/",
+      "current_party": { "short_name": { "en": "Green" } },
+      "current_riding": { "province": "BC", "name": { "en": "Saanich\u2014Gulf Islands" } },
+      "image": "/media/polpics/elizabeth-may_1h4vnjy.jpg"
+    },
+    {
+      "name": "Ron McKinnon",
+      "url": "/politicians/ron-mckinnon/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "BC", "name": { "en": "Coquitlam\u2014Port Coquitlam" } },
+      "image": "/media/polpics/ron-mckinnon_R3LVHWh.jpg"
+    },
+    {
+      "name": "Jill McKnight",
+      "url": "/politicians/jill-mcknight/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "BC", "name": { "en": "Delta" } },
+      "image": "/media/polpics/jill-mcknight.jpg"
+    },
+    {
+      "name": "Stephanie McLean",
+      "url": "/politicians/stephanie-mclean/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "BC", "name": { "en": "Esquimalt\u2014Saanich\u2014Sooke" } },
+      "image": "/media/polpics/stephanie-mclean.jpg"
+    },
+    {
+      "name": "Rob Morrison",
+      "url": "/politicians/rob-morrison/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "BC",
+        "name": { "en": "Columbia\u2014Kootenay\u2014Southern Rockies" }
+      },
+      "image": "/media/polpics/rob-morrison_b6JpzPl.jpg"
+    },
+    {
+      "name": "Taleeb Noormohamed",
+      "url": "/politicians/taleeb-noormohamed/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "BC", "name": { "en": "Vancouver Granville" } },
+      "image": "/media/polpics/taleeb-noormohamed_RJg74R8.jpg"
+    },
+    {
+      "name": "Gregor Robertson",
+      "url": "/politicians/gregor-robertson/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": {
+        "province": "BC",
+        "name": { "en": "Vancouver Fraserview\u2014South Burnaby" }
+      },
+      "image": "/media/polpics/gregor-robertson.jpg"
+    },
+    {
+      "name": "Ellis Ross",
+      "url": "/politicians/ellis-ross/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "BC", "name": { "en": "Skeena\u2014Bulkley Valley" } },
+      "image": "/media/polpics/ellis-ross.jpg"
+    },
+    {
+      "name": "Zoe Royer",
+      "url": "/politicians/zoe-royer/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "BC", "name": { "en": "Port Moody\u2014Coquitlam" } },
+      "image": "/media/polpics/zoe-royer.jpg"
+    },
+    {
+      "name": "Gurbux Saini",
+      "url": "/politicians/gurbux-saini/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "BC", "name": { "en": "Fleetwood\u2014Port Kells" } },
+      "image": "/media/polpics/gurbux-saini.jpg"
+    },
+    {
+      "name": "Randeep Sarai",
+      "url": "/politicians/randeep-sarai/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "BC", "name": { "en": "Surrey Centre" } },
+      "image": "/media/polpics/randeep-sarai_GYVK2X4.jpg"
+    },
+    {
+      "name": "Jake Sawatzky",
+      "url": "/politicians/jake-sawatzky/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": {
+        "province": "BC",
+        "name": { "en": "New Westminster\u2014Burnaby\u2014Maillardville" }
+      },
+      "image": "/media/polpics/jake-sawatzky.jpg"
+    },
+    {
+      "name": "Mark Strahl",
+      "url": "/politicians/mark-strahl/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "BC", "name": { "en": "Chilliwack\u2014Hope" } },
+      "image": "/media/polpics/mark-strahl_MUw7Tie.jpg"
+    },
+    {
+      "name": "Tako Van Popta",
+      "url": "/politicians/tako-van-popta/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "BC",
+        "name": { "en": "Langley Township\u2014Fraser Heights" }
+      },
+      "image": "/media/polpics/tako-van-popta_NYKWwCw.jpg"
+    },
+    {
+      "name": "Brad Vis",
+      "url": "/politicians/brad-vis/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "BC",
+        "name": { "en": "Mission\u2014Matsqui\u2014Abbotsford" }
+      },
+      "image": "/media/polpics/brad-vis_aMM5h07.jpg"
+    },
+    {
+      "name": "Patrick Weiler",
+      "url": "/politicians/patrick-weiler/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": {
+        "province": "BC",
+        "name": { "en": "West Vancouver\u2014Sunshine Coast\u2014Sea to Sky Country" }
+      },
+      "image": "/media/polpics/patrick-weiler_QA8QY2Y.jpg"
+    },
+    {
+      "name": "Bob Zimmer",
+      "url": "/politicians/bob-zimmer/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "BC",
+        "name": { "en": "Prince George\u2014Peace River\u2014Northern Rockies" }
+      },
+      "image": "/media/polpics/bob-zimmer_cXFhqDD.jpg"
+    },
+    {
+      "name": "James Bezan",
+      "url": "/politicians/james-bezan/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "MB",
+        "name": { "en": "Selkirk\u2014Interlake\u2014Eastman" }
+      },
+      "image": "/media/polpics/james-bezan_7GCegxu.jpg"
+    },
+    {
+      "name": "Ben Carr",
+      "url": "/politicians/ben-carr/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "MB", "name": { "en": "Winnipeg South Centre" } },
+      "image": "/media/polpics/ben-carr_cM49j2f.jpg"
+    },
+    {
+      "name": "Rebecca Chartrand",
+      "url": "/politicians/rebecca-chartrand/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "MB", "name": { "en": "Churchill\u2014Keewatinook Aski" } },
+      "image": "/media/polpics/rebecca-chartrand.jpg"
+    },
+    {
+      "name": "Raquel Dancho",
+      "url": "/politicians/raquel-dancho/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "MB", "name": { "en": "Kildonan\u2014St. Paul" } },
+      "image": "/media/polpics/raquel-dancho_s6fyrr5.jpg"
+    },
+    {
+      "name": "Terry Duguid",
+      "url": "/politicians/terry-duguid/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "MB", "name": { "en": "Winnipeg South" } },
+      "image": "/media/polpics/terry-duguid_75sTo6j.jpg"
+    },
+    {
+      "name": "Doug Eyolfson",
+      "url": "/politicians/doug-eyolfson/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "MB", "name": { "en": "Winnipeg West" } },
+      "image": "/media/polpics/doug-eyolfson.jpg"
+    },
+    {
+      "name": "Ted Falk",
+      "url": "/politicians/ted-falk/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "MB", "name": { "en": "Provencher" } },
+      "image": "/media/polpics/ted-falk_gCOQhBs.jpg"
+    },
+    {
+      "name": "Leah Gazan",
+      "url": "/politicians/leah-gazan/",
+      "current_party": { "short_name": { "en": "NDP" } },
+      "current_riding": { "province": "MB", "name": { "en": "Winnipeg Centre" } },
+      "image": "/media/polpics/leah-gazan_35rAwhr.jpg"
+    },
+    {
+      "name": "Grant Jackson",
+      "url": "/politicians/grant-jackson/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "MB", "name": { "en": "Brandon\u2014Souris" } },
+      "image": "/media/polpics/grant-jackson.jpg"
+    },
+    {
+      "name": "Kevin Lamoureux",
+      "url": "/politicians/kevin-lamoureux/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "MB", "name": { "en": "Winnipeg North" } },
+      "image": "/media/polpics/kevin-lamoureux_f1KquaK.jpg"
+    },
+    {
+      "name": "Ginette Lavack",
+      "url": "/politicians/ginette-lavack/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "MB", "name": { "en": "St. Boniface\u2014St. Vital" } },
+      "image": "/media/polpics/ginette-lavack.jpg"
+    },
+    {
+      "name": "Branden Leslie",
+      "url": "/politicians/branden-leslie/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "MB", "name": { "en": "Portage\u2014Lisgar" } },
+      "image": "/media/polpics/branden-leslie_6btQuci.jpg"
+    },
+    {
+      "name": "Dan Mazier",
+      "url": "/politicians/dan-mazier/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "MB", "name": { "en": "Riding Mountain" } },
+      "image": "/media/polpics/dan-mazier_qOlMG4z.jpg"
+    },
+    {
+      "name": "Colin Reynolds",
+      "url": "/politicians/colin-reynolds/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "MB", "name": { "en": "Elmwood\u2014Transcona" } },
+      "image": "/media/polpics/colin-reynolds.jpg"
+    },
+    {
+      "name": "Richard Bragdon",
+      "url": "/politicians/richard-bragdon/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "NB", "name": { "en": "Tobique\u2014Mactaquac" } },
+      "image": "/media/polpics/richard-bragdon_bP8DdAA.jpg"
+    },
+    {
+      "name": "Serge Cormier",
+      "url": "/politicians/serge-cormier/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "NB", "name": { "en": "Acadie\u2014Bathurst" } },
+      "image": "/media/polpics/serge-cormier_Y4ib98J.jpg"
+    },
+    {
+      "name": "Mike Dawson",
+      "url": "/politicians/mike-dawson/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "NB", "name": { "en": "Miramichi\u2014Grand Lake" } },
+      "image": "/media/polpics/mike-dawson.jpg"
+    },
+    {
+      "name": "Guillaume Desch\u00eanes-Th\u00e9riault",
+      "url": "/politicians/guillaume-deschenes-theriault/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "NB", "name": { "en": "Madawaska\u2014Restigouche" } },
+      "image": "/media/polpics/guillaume-deschenes-theriault.jpg"
+    },
+    {
+      "name": "Dominic LeBlanc",
+      "url": "/politicians/dominic-leblanc/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "NB", "name": { "en": "Beaus\u00e9jour" } },
+      "image": "/media/polpics/dominic-leblanc_XpgqiO5.jpg"
+    },
+    {
+      "name": "Wayne Long",
+      "url": "/politicians/wayne-long/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "NB", "name": { "en": "Saint John\u2014Kennebecasis" } },
+      "image": "/media/polpics/wayne-long_DERDGZn.jpg"
+    },
+    {
+      "name": "Rob Moore",
+      "url": "/politicians/rob-moore/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "NB", "name": { "en": "Fundy Royal" } },
+      "image": "/media/polpics/rob-moore.jpg"
+    },
+    {
+      "name": "David Myles",
+      "url": "/politicians/david-myles/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "NB", "name": { "en": "Fredericton\u2014Oromocto" } },
+      "image": "/media/polpics/david-myles.jpg"
+    },
+    {
+      "name": "Ginette Petitpas Taylor",
+      "url": "/politicians/ginette-petitpas-taylor/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "NB", "name": { "en": "Moncton\u2014Dieppe" } },
+      "image": "/media/polpics/ginette-petitpas-taylor_0elx2z2.jpg"
+    },
+    {
+      "name": "John Williamson",
+      "url": "/politicians/john-williamson/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "NB", "name": { "en": "New Brunswick Southwest" } },
+      "image": "/media/polpics/john-williamson.jpg"
+    },
+    {
+      "name": "Carol Anstey",
+      "url": "/politicians/carol-anstey/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "NL", "name": { "en": "Long Range Mountains" } },
+      "image": "/media/polpics/carol-anstey.jpg"
+    },
+    {
+      "name": "Paul Connors",
+      "url": "/politicians/paul-connors/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "NL", "name": { "en": "Avalon" } },
+      "image": "/media/polpics/paul-connors.jpg"
+    },
+    {
+      "name": "Philip Earle",
+      "url": "/politicians/philip-earle/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "NL", "name": { "en": "Labrador" } },
+      "image": "/media/polpics/philip-earle.jpg"
+    },
+    {
+      "name": "Tom Osborne",
+      "url": "/politicians/tom-osborne/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": {
+        "province": "NL",
+        "name": { "en": "Cape Spear\u2014Mount Pearl\u2014Paradise" }
+      },
+      "image": "/media/polpics/tom-osborne.jpg"
+    },
+    {
+      "name": "Jonathan Rowe",
+      "url": "/politicians/jonathan-rowe/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "NL", "name": { "en": "The Eastern Peninsulas" } },
+      "image": "/media/polpics/jonathan-rowe.jpg"
+    },
+    {
+      "name": "Clifford Small",
+      "url": "/politicians/clifford-small/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "NL",
+        "name": { "en": "Coast of Bays\u2014Central\u2014Notre Dame" }
+      },
+      "image": "/media/polpics/clifford-small_qGLrt0B.jpg"
+    },
+    {
+      "name": "Joanne Thompson",
+      "url": "/politicians/joanne-thompson/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "NL", "name": { "en": "St. John's East" } },
+      "image": "/media/polpics/joanne-thompson_dbM40zM.jpg"
+    },
+    {
+      "name": "Jaime Battiste",
+      "url": "/politicians/jaime-battiste/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": {
+        "province": "NS",
+        "name": { "en": "Cape Breton\u2014Canso\u2014Antigonish" }
+      },
+      "image": "/media/polpics/jaime-battiste_CVEv1BN.jpg"
+    },
+    {
+      "name": "Kody Blois",
+      "url": "/politicians/kody-blois/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "NS", "name": { "en": "Kings\u2014Hants" } },
+      "image": "/media/polpics/kody-blois_DhbOfWH.jpg"
+    },
+    {
+      "name": "Braedon Clark",
+      "url": "/politicians/braedon-clark/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": {
+        "province": "NS",
+        "name": { "en": "Sackville\u2014Bedford\u2014Preston" }
+      },
+      "image": "/media/polpics/braedon-clark.jpg"
+    },
+    {
+      "name": "Chris d'Entremont",
+      "url": "/politicians/chris-dentremont/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "NS", "name": { "en": "Acadie\u2014Annapolis" } },
+      "image": "/media/polpics/chris-dentremont_oiDqO3B.jpg"
+    },
+    {
+      "name": "Lena Metlege Diab",
+      "url": "/politicians/lena-metlege-diab/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": {
+        "province": "NS",
+        "name": { "en": "Halifax West\u2014Peggy\u2019s Cove" }
+      },
+      "image": "/media/polpics/lena-metlege-diab_A6jeIMF.jpg"
+    },
+    {
+      "name": "Jessica Fancy-Landry",
+      "url": "/politicians/jessica-fancy-landry/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "NS", "name": { "en": "South Shore\u2014St. Margarets" } },
+      "image": "/media/polpics/jessica-fancy-landry.jpg"
+    },
+    {
+      "name": "Darren Fisher",
+      "url": "/politicians/darren-fisher/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "NS", "name": { "en": "Dartmouth\u2014Cole Harbour" } },
+      "image": "/media/polpics/darren-fisher_huTedNz.jpg"
+    },
+    {
+      "name": "Sean Fraser",
+      "url": "/politicians/sean-fraser/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "NS", "name": { "en": "Central Nova" } },
+      "image": "/media/polpics/sean-fraser_6gnnNgz.jpg"
+    },
+    {
+      "name": "Alana Hirtle",
+      "url": "/politicians/alana-hirtle/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "NS", "name": { "en": "Cumberland\u2014Colchester" } },
+      "image": "/media/polpics/alana-hirtle.jpg"
+    },
+    {
+      "name": "Mike Kelloway",
+      "url": "/politicians/mike-kelloway/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "NS", "name": { "en": "Sydney\u2014Glace Bay" } },
+      "image": "/media/polpics/mike-kelloway_JVswFtT.jpg"
+    },
+    {
+      "name": "Shannon Miedema",
+      "url": "/politicians/shannon-miedema/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "NS", "name": { "en": "Halifax" } },
+      "image": "/media/polpics/shannon-miedema.jpg"
+    },
+    {
+      "name": "Rebecca Alty",
+      "url": "/politicians/rebecca-alty/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "NT", "name": { "en": "Northwest Territories" } },
+      "image": "/media/polpics/rebecca-alty.jpg"
+    },
+    {
+      "name": "Lori Idlout",
+      "url": "/politicians/lori-idlout/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "NU", "name": { "en": "Nunavut" } },
+      "image": "/media/polpics/lori-idlout_NZcxXJR.jpg"
+    },
+    {
+      "name": "Sima Acan",
+      "url": "/politicians/sima-acan/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Oakville West" } },
+      "image": "/media/polpics/sima-acan.jpg"
+    },
+    {
+      "name": "Scott Aitchison",
+      "url": "/politicians/scott-aitchison/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "Parry Sound\u2014Muskoka" } },
+      "image": "/media/polpics/scott-aitchison_WuyATej.jpg"
+    },
+    {
+      "name": "Shafqat Ali",
+      "url": "/politicians/shafqat-ali/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Brampton\u2014Chinguacousy Park" } },
+      "image": "/media/polpics/shafqat-ali_MOmGPbd.jpg"
+    },
+    {
+      "name": "Dean Allison",
+      "url": "/politicians/dean-allison/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "Niagara West" } },
+      "image": "/media/polpics/dean-allison_vlY6u4N.jpg"
+    },
+    {
+      "name": "Fares Al Soud",
+      "url": "/politicians/fares-al-soud/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Mississauga Centre" } },
+      "image": "/media/polpics/fares-al-soud.jpg"
+    },
+    {
+      "name": "Anita Anand",
+      "url": "/politicians/anita-anand/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Oakville East" } },
+      "image": "/media/polpics/anita-anand_lYTndgh.jpg"
+    },
+    {
+      "name": "Gary Anandasangaree",
+      "url": "/politicians/gary-anandasangaree/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": {
+        "province": "ON",
+        "name": { "en": "Scarborough\u2014Guildwood\u2014Rouge Park" }
+      },
+      "image": "/media/polpics/gary-anandasangaree_pyffIJe.jpg"
+    },
+    {
+      "name": "Roman Baber",
+      "url": "/politicians/roman-baber/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "North York" } },
+      "image": "/media/polpics/roman-baber.jpg"
+    },
+    {
+      "name": "Yvan Baker",
+      "url": "/politicians/yvan-baker/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Etobicoke Centre" } },
+      "image": "/media/polpics/yvan-baker_tnqoGD8.jpg"
+    },
+    {
+      "name": "Tony Baldinelli",
+      "url": "/politicians/tony-baldinelli/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "ON",
+        "name": { "en": "Niagara Falls\u2014Niagara-on-the-Lake" }
+      },
+      "image": "/media/polpics/tony-baldinelli_pP5DCGN.jpg"
+    },
+    {
+      "name": "Karim Bardeesy",
+      "url": "/politicians/karim-bardeesy/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": {
+        "province": "ON",
+        "name": { "en": "Taiaiako'n\u2014Parkdale\u2014High Park" }
+      },
+      "image": "/media/polpics/karim-bardeesy.jpg"
+    },
+    {
+      "name": "Michael Barrett",
+      "url": "/politicians/michael-barrett/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "ON",
+        "name": { "en": "Leeds\u2014Grenville\u2014Thousand Islands\u2014Rideau Lakes" }
+      },
+      "image": "/media/polpics/michael-barrett_Eobj9QW.jpg"
+    },
+    {
+      "name": "Doly Begum",
+      "url": "/politicians/doly-begum/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Scarborough Southwest" } },
+      "image": "/media/polpics/doly-begum.jpg"
+    },
+    {
+      "name": "Jim Belanger",
+      "url": "/politicians/jim-belanger/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "ON",
+        "name": { "en": "Sudbury East\u2014Manitoulin\u2014Nickel Belt" }
+      },
+      "image": "/media/polpics/jim-belanger.jpg"
+    },
+    {
+      "name": "Chris Bittle",
+      "url": "/politicians/chris-bittle/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "St. Catharines" } },
+      "image": "/media/polpics/chris-bittle_fJdAa4I.jpg"
+    },
+    {
+      "name": "Kathy Borrelli",
+      "url": "/politicians/kathy-borrelli/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "ON",
+        "name": { "en": "Windsor\u2014Tecumseh\u2014Lakeshore" }
+      },
+      "image": "/media/polpics/kathy-borrelli.jpg"
+    },
+    {
+      "name": "John Brassard",
+      "url": "/politicians/john-brassard/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "Barrie South\u2014Innisfil" } },
+      "image": "/media/polpics/john-brassard_UrTC54v.jpg"
+    },
+    {
+      "name": "Mark Carney",
+      "url": "/politicians/mark-carney/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Nepean" } },
+      "image": "/media/polpics/mark-carney.jpg"
+    },
+    {
+      "name": "Bardish Chagger",
+      "url": "/politicians/bardish-chagger/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Waterloo" } },
+      "image": "/media/polpics/bardish-chagger_yjQor0E.jpg"
+    },
+    {
+      "name": "Adam Chambers",
+      "url": "/politicians/adam-chambers/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "Simcoe North" } },
+      "image": "/media/polpics/adam-chambers_epBgvvG.jpg"
+    },
+    {
+      "name": "Maggie Chi",
+      "url": "/politicians/maggie-chi/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Don Valley North" } },
+      "image": "/media/polpics/maggie-chi.jpg"
+    },
+    {
+      "name": "Michael Chong",
+      "url": "/politicians/michael-chong/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "ON",
+        "name": { "en": "Wellington\u2014Halton Hills North" }
+      },
+      "image": "/media/polpics/michael-chong_IJ1N2vH.jpg"
+    },
+    {
+      "name": "Leslie Church",
+      "url": "/politicians/leslie-church/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Toronto\u2014St. Paul's" } },
+      "image": "/media/polpics/leslie-church.jpg"
+    },
+    {
+      "name": "Sandra Cobena",
+      "url": "/politicians/sandra-cobena/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "Newmarket\u2014Aurora" } },
+      "image": "/media/polpics/sandra-cobena.jpg"
+    },
+    {
+      "name": "Connie Cody",
+      "url": "/politicians/connie-cody/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "Cambridge" } },
+      "image": "/media/polpics/connie-cody.jpg"
+    },
+    {
+      "name": "Michael Coteau",
+      "url": "/politicians/michael-coteau/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Scarborough\u2014Woburn" } },
+      "image": "/media/polpics/michael-coteau_P1paMie.jpg"
+    },
+    {
+      "name": "Julie Dabrusin",
+      "url": "/politicians/julie-dabrusin/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Toronto\u2014Danforth" } },
+      "image": "/media/polpics/julie-dabrusin_P6zfFiX.jpg"
+    },
+    {
+      "name": "John-Paul Danko",
+      "url": "/politicians/john-paul-danko/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": {
+        "province": "ON",
+        "name": { "en": "Hamilton West\u2014Ancaster\u2014Dundas" }
+      },
+      "image": "/media/polpics/john-paul-danko.jpg"
+    },
+    {
+      "name": "Scot Davidson",
+      "url": "/politicians/scot-davidson/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "York\u2014South Simcoe" } },
+      "image": "/media/polpics/scot-davidson_bfdpnEM.jpg"
+    },
+    {
+      "name": "Fred Davies",
+      "url": "/politicians/fred-davies/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "Niagara South" } },
+      "image": "/media/polpics/fred-davies.jpg"
+    },
+    {
+      "name": "Kelly DeRidder",
+      "url": "/politicians/kelly-deridder/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "Kitchener Centre" } },
+      "image": "/media/polpics/kelly-deridder.jpg"
+    },
+    {
+      "name": "Terry Dowdall",
+      "url": "/politicians/terry-dowdall/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "Simcoe\u2014Grey" } },
+      "image": "/media/polpics/terry-dowdall_KdW9MuC.jpg"
+    },
+    {
+      "name": "Eric Duncan",
+      "url": "/politicians/eric-duncan/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "ON",
+        "name": { "en": "Stormont\u2014Dundas\u2014Glengarry" }
+      },
+      "image": "/media/polpics/eric-duncan_16SoCrh.jpg"
+    },
+    {
+      "name": "Julie Dzerowicz",
+      "url": "/politicians/julie-dzerowicz/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Davenport" } },
+      "image": "/media/polpics/julie-dzerowicz_hlbchGi.jpg"
+    },
+    {
+      "name": "Ali Ehsassi",
+      "url": "/politicians/ali-ehsassi/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Willowdale" } },
+      "image": "/media/polpics/ali-ehsassi_VbbJxgY.jpg"
+    },
+    {
+      "name": "Dave Epp",
+      "url": "/politicians/dave-epp/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "Chatham-Kent\u2014Leamington" } },
+      "image": "/media/polpics/dave-epp_FOOyf3q.jpg"
+    },
+    {
+      "name": "Bruce Fanjoy",
+      "url": "/politicians/bruce-fanjoy/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Carleton" } },
+      "image": "/media/polpics/bruce-fanjoy.jpg"
+    },
+    {
+      "name": "Peter Fonseca",
+      "url": "/politicians/peter-fonseca/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Mississauga East\u2014Cooksville" } },
+      "image": "/media/polpics/peter-fonseca_xFVX1at.jpg"
+    },
+    {
+      "name": "Mona Fortier",
+      "url": "/politicians/mona-fortier/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": {
+        "province": "ON",
+        "name": { "en": "Ottawa\u2014Vanier\u2014Gloucester" }
+      },
+      "image": "/media/polpics/mona-fortier_GTX7aeu.jpg"
+    },
+    {
+      "name": "Peter Fragiskatos",
+      "url": "/politicians/peter-fragiskatos/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "London Centre" } },
+      "image": "/media/polpics/peter-fragiskatos_qyfgVR2.jpg"
+    },
+    {
+      "name": "Iqwinder Gaheer",
+      "url": "/politicians/iqwinder-gaheer/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Mississauga\u2014Malton" } },
+      "image": "/media/polpics/iqwinder-gaheer_23uemid.jpg"
+    },
+    {
+      "name": "Cheryl Gallant",
+      "url": "/politicians/cheryl-gallant/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "ON",
+        "name": { "en": "Algonquin\u2014Renfrew\u2014Pembroke" }
+      },
+      "image": "/media/polpics/cheryl-gallant_gKF3L27.jpg"
+    },
+    {
+      "name": "Vince Gasparro",
+      "url": "/politicians/vince-gasparro/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Eglinton\u2014Lawrence" } },
+      "image": "/media/polpics/vince-gasparro.jpg"
+    },
+    {
+      "name": "Mark Gerretsen",
+      "url": "/politicians/mark-gerretsen/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Kingston and the Islands" } },
+      "image": "/media/polpics/mark-gerretsen_BjEbbHL.jpg"
+    },
+    {
+      "name": "Harb Gill",
+      "url": "/politicians/harb-gill/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "Windsor West" } },
+      "image": "/media/polpics/harb-gill.jpg"
+    },
+    {
+      "name": "Amarjeet Gill",
+      "url": "/politicians/amarjeet-gill/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "Brampton West" } },
+      "image": "/media/polpics/amarjeet-gill.jpg"
+    },
+    {
+      "name": "Marilyn Gladu",
+      "url": "/politicians/marilyn-gladu/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": {
+        "province": "ON",
+        "name": { "en": "Sarnia\u2014Lambton\u2014Bkejwanong" }
+      },
+      "image": "/media/polpics/marilyn-gladu_7DDAkUi.jpg"
+    },
+    {
+      "name": "Karina Gould",
+      "url": "/politicians/karina-gould/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Burlington" } },
+      "image": "/media/polpics/karina-gould_PgRU8DK.jpg"
+    },
+    {
+      "name": "Michael Guglielmin",
+      "url": "/politicians/michael-guglielmin/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "Vaughan\u2014Woodbridge" } },
+      "image": "/media/polpics/michael-guglielmin.jpg"
+    },
+    {
+      "name": "Patty Hajdu",
+      "url": "/politicians/patty-hajdu/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Thunder Bay\u2014Superior North" } },
+      "image": "/media/polpics/patty-hajdu_SazrK19.jpg"
+    },
+    {
+      "name": "Emma Harrison",
+      "url": "/politicians/emma-harrison/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Peterborough" } },
+      "image": "/media/polpics/emma-harrison.jpg"
+    },
+    {
+      "name": "Lisa Hepfner",
+      "url": "/politicians/lisa-hepfner/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Hamilton Mountain" } },
+      "image": "/media/polpics/lisa-hepfner_pmDeM2H.jpg"
+    },
+    {
+      "name": "Vincent Ho",
+      "url": "/politicians/vincent-ho/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "Richmond Hill South" } },
+      "image": "/media/polpics/vincent-ho.jpg"
+    },
+    {
+      "name": "Tim Hodgson",
+      "url": "/politicians/tim-hodgson/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Markham\u2014Thornhill" } },
+      "image": "/media/polpics/tim-hodgson.jpg"
+    },
+    {
+      "name": "Kurt Holman",
+      "url": "/politicians/kurt-holman/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "London\u2014Fanshawe" } },
+      "image": "/media/polpics/kurt-holman.jpg"
+    },
+    {
+      "name": "Ahmed Hussen",
+      "url": "/politicians/ahmed-hussen/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": {
+        "province": "ON",
+        "name": { "en": "York South\u2014Weston\u2014Etobicoke" }
+      },
+      "image": "/media/polpics/ahmed-hussen_pCGcPzP.jpg"
+    },
+    {
+      "name": "Helena Jaczek",
+      "url": "/politicians/helena-jaczek/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Markham\u2014Stouffville" } },
+      "image": "/media/polpics/helena-jaczek_9LZ4Wjd.jpg"
+    },
+    {
+      "name": "Jamil Jivani",
+      "url": "/politicians/jamil-jivani/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "Bowmanville\u2014Oshawa North" } },
+      "image": "/media/polpics/jamil-jivani.jpg"
+    },
+    {
+      "name": "Arielle Kayabaga",
+      "url": "/politicians/arielle-kayabaga/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "London West" } },
+      "image": "/media/polpics/arielle-kayabaga_BooInNb.jpg"
+    },
+    {
+      "name": "Iqra Khalid",
+      "url": "/politicians/iqra-khalid/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Mississauga\u2014Erin Mills" } },
+      "image": "/media/polpics/iqra-khalid_awAZ6TZ.jpg"
+    },
+    {
+      "name": "Arpan Khanna",
+      "url": "/politicians/arpan-khanna/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "Oxford" } },
+      "image": "/media/polpics/arpan-khanna_0lBSTSp.jpg"
+    },
+    {
+      "name": "Rhonda Kirkland",
+      "url": "/politicians/rhonda-kirkland/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "Oshawa" } },
+      "image": "/media/polpics/rhonda-kirkland.jpg"
+    },
+    {
+      "name": "Shelby Kramp-Neuman",
+      "url": "/politicians/shelby-kramp-neuman/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "ON",
+        "name": { "en": "Hastings\u2014Lennox and Addington\u2014Tyendinaga" }
+      },
+      "image": "/media/polpics/shelby-kramp-neuman_BazKI3R.jpg"
+    },
+    {
+      "name": "Ned Kuruc",
+      "url": "/politicians/ned-kuruc/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "Hamilton East\u2014Stoney Creek" } },
+      "image": "/media/polpics/ned-kuruc.jpg"
+    },
+    {
+      "name": "Marie-France Lalonde",
+      "url": "/politicians/marie-france-lalonde/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Orl\u00e9ans" } },
+      "image": "/media/polpics/marie-france-lalonde_YXADW8s.jpg"
+    },
+    {
+      "name": "Melissa Lantsman",
+      "url": "/politicians/melissa-lantsman/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "Thornhill" } },
+      "image": "/media/polpics/melissa-lantsman_H9aEMn8.jpg"
+    },
+    {
+      "name": "Viviane LaPointe",
+      "url": "/politicians/viviane-lapointe/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Sudbury" } },
+      "image": "/media/polpics/viviane-lapointe_o9tfeLb.jpg"
+    },
+    {
+      "name": "Philip Lawrence",
+      "url": "/politicians/philip-lawrence/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "Northumberland\u2014Clarke" } },
+      "image": "/media/polpics/philip-lawrence_Em93fTq.jpg"
+    },
+    {
+      "name": "Andrew Lawton",
+      "url": "/politicians/andrew-lawton/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "ON",
+        "name": { "en": "Elgin\u2014St. Thomas\u2014London South" }
+      },
+      "image": "/media/polpics/andrew-lawton.jpg"
+    },
+    {
+      "name": "Leslyn Lewis",
+      "url": "/politicians/leslyn-lewis/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "Haldimand\u2014Norfolk" } },
+      "image": "/media/polpics/leslyn-lewis_HUuGopk.jpg"
+    },
+    {
+      "name": "Chris Lewis",
+      "url": "/politicians/chris-lewis/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "Essex" } },
+      "image": "/media/polpics/chris-lewis_GFtokmf.jpg"
+    },
+    {
+      "name": "Ben Lobb",
+      "url": "/politicians/ben-lobb/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "Huron\u2014Bruce" } },
+      "image": "/media/polpics/ben-lobb_0xlbYw7.jpg"
+    },
+    {
+      "name": "Tim Louis",
+      "url": "/politicians/tim-louis/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Kitchener\u2014Conestoga" } },
+      "image": "/media/polpics/tim-louis_BH2JZAW.jpg"
+    },
+    {
+      "name": "Michael Ma",
+      "url": "/politicians/michael-ma/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Markham\u2014Unionville" } },
+      "image": "/media/polpics/michael-ma.jpg"
+    },
+    {
+      "name": "Ga\u00e9tan Malette",
+      "url": "/politicians/gaetan-malette/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "ON",
+        "name": { "en": "Kapuskasing\u2014Timmins\u2014Mushkegowuk" }
+      },
+      "image": "/media/polpics/gaetan-malette.jpg"
+    },
+    {
+      "name": "Chris Malette",
+      "url": "/politicians/chris-malette/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Bay of Quinte" } },
+      "image": "/media/polpics/chris-malette.jpg"
+    },
+    {
+      "name": "James Maloney",
+      "url": "/politicians/james-maloney/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Etobicoke\u2014Lakeshore" } },
+      "image": "/media/polpics/james-maloney_YpaeEfc.jpg"
+    },
+    {
+      "name": "Jacob Mantle",
+      "url": "/politicians/jacob-mantle/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "York\u2014Durham" } },
+      "image": "/media/polpics/jacob-mantle.jpg"
+    },
+    {
+      "name": "Danielle Martin",
+      "url": "/politicians/danielle-martin/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "University\u2014Rosedale" } },
+      "image": "/media/polpics/danielle-martin.jpg"
+    },
+    {
+      "name": "David McGuinty",
+      "url": "/politicians/david-mcguinty/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Ottawa South" } },
+      "image": "/media/polpics/david-mcguinty_q7KJj0f.jpg"
+    },
+    {
+      "name": "Jennifer McKelvie",
+      "url": "/politicians/jennifer-mckelvie/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Ajax" } },
+      "image": "/media/polpics/jennifer-mckelvie.jpg"
+    },
+    {
+      "name": "Eric Melillo",
+      "url": "/politicians/eric-melillo/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "Kenora\u2014Kiiwetinoong" } },
+      "image": "/media/polpics/eric-melillo_JqM6rkM.jpg"
+    },
+    {
+      "name": "Costas Menegakis",
+      "url": "/politicians/costas-menegakis/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "ON",
+        "name": { "en": "Aurora\u2014Oak Ridges\u2014Richmond Hill" }
+      },
+      "image": "/media/polpics/8896_1.jpg"
+    },
+    {
+      "name": "Giovanna Mingarelli",
+      "url": "/politicians/giovanna-mingarelli/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": {
+        "province": "ON",
+        "name": { "en": "Prescott\u2014Russell\u2014Cumberland" }
+      },
+      "image": "/media/polpics/giovanna-mingarelli.jpg"
+    },
+    {
+      "name": "Dan Muys",
+      "url": "/politicians/dan-muys/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "ON",
+        "name": { "en": "Flamborough\u2014Glanbrook\u2014Brant North" }
+      },
+      "image": "/media/polpics/dan-muys_unMxBIi.jpg"
+    },
+    {
+      "name": "Yasir Naqvi",
+      "url": "/politicians/yasir-naqvi/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Ottawa Centre" } },
+      "image": "/media/polpics/yasir-naqvi_bGVybfr.jpg"
+    },
+    {
+      "name": "John Nater",
+      "url": "/politicians/john-nater/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "Perth\u2014Wellington" } },
+      "image": "/media/polpics/john-nater_Xmfh3eg.jpg"
+    },
+    {
+      "name": "Juanita Nathan",
+      "url": "/politicians/juanita-nathan/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Pickering\u2014Brooklin" } },
+      "image": "/media/polpics/juanita-nathan.jpg"
+    },
+    {
+      "name": "Chi Nguyen",
+      "url": "/politicians/chi-nguyen/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Spadina\u2014Harbourfront" } },
+      "image": "/media/polpics/chi-nguyen.jpg"
+    },
+    {
+      "name": "Rob Oliphant",
+      "url": "/politicians/rob-oliphant/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Don Valley West" } },
+      "image": "/media/polpics/rob-oliphant_ipEv2QQ.jpg"
+    },
+    {
+      "name": "Dominique O'Rourke",
+      "url": "/politicians/dominique-orourke/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Guelph" } },
+      "image": "/media/polpics/dominique-orourke.jpg"
+    },
+    {
+      "name": "Marcus Powlowski",
+      "url": "/politicians/marcus-powlowski/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Thunder Bay\u2014Rainy River" } },
+      "image": "/media/polpics/marcus-powlowski_6wjwoUs.jpg"
+    },
+    {
+      "name": "Aslam Rana",
+      "url": "/politicians/aslam-rana/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Hamilton Centre" } },
+      "image": "/media/polpics/aslam-rana.jpg"
+    },
+    {
+      "name": "Scott Reid",
+      "url": "/politicians/scott-reid/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "Lanark\u2014Frontenac" } },
+      "image": "/media/polpics/scott-reid_jsArRde.jpg"
+    },
+    {
+      "name": "Anna Roberts",
+      "url": "/politicians/anna-roberts/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "King\u2014Vaughan" } },
+      "image": "/media/polpics/anna-roberts_zRacnve.jpg"
+    },
+    {
+      "name": "Pauline Rochefort",
+      "url": "/politicians/pauline-rochefort/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Nipissing\u2014Timiskaming" } },
+      "image": "/media/polpics/pauline-rochefort.jpg"
+    },
+    {
+      "name": "Lianne Rood",
+      "url": "/politicians/lianne-rood/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "Middlesex\u2014London" } },
+      "image": "/media/polpics/lianne-rood_qZX5GIx.jpg"
+    },
+    {
+      "name": "Alex Ruff",
+      "url": "/politicians/alex-ruff/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "Bruce\u2014Grey\u2014Owen Sound" } },
+      "image": "/media/polpics/alex-ruff_wjgCPR1.jpg"
+    },
+    {
+      "name": "Ruby Sahota",
+      "url": "/politicians/ruby-sahota/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Brampton North\u2014Caledon" } },
+      "image": "/media/polpics/ruby-sahota_3t3fY2F.jpg"
+    },
+    {
+      "name": "Jamie Schmale",
+      "url": "/politicians/jamie-schmale/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "Haliburton\u2014Kawartha Lakes" } },
+      "image": "/media/polpics/jamie-schmale_vetQ9gd.jpg"
+    },
+    {
+      "name": "Kyle Seeback",
+      "url": "/politicians/kyle-seeback/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "Dufferin\u2014Caledon" } },
+      "image": "/media/polpics/kyle-seeback.jpg"
+    },
+    {
+      "name": "Judy Sgro",
+      "url": "/politicians/judy-sgro/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Humber River\u2014Black Creek" } },
+      "image": "/media/polpics/judy-sgro_bWehv75.jpg"
+    },
+    {
+      "name": "Tanveer Shahnawaz",
+      "url": "/politicians/tanveer-shahnawaz/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Beaches\u2014East York" } },
+      "image": "/media/polpics/tanveer-shahnawaz.jpg"
+    },
+    {
+      "name": "Terry Sheehan",
+      "url": "/politicians/terry-sheehan/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Sault Ste. Marie\u2014Algoma" } },
+      "image": "/media/polpics/terry-sheehan_9uPWWI8.jpg"
+    },
+    {
+      "name": "Doug Shipley",
+      "url": "/politicians/doug-shipley/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "ON",
+        "name": { "en": "Barrie\u2014Springwater\u2014Oro-Medonte" }
+      },
+      "image": "/media/polpics/doug-shipley_qTS1pG9.jpg"
+    },
+    {
+      "name": "Sonia Sidhu",
+      "url": "/politicians/sonia-sidhu/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Brampton South" } },
+      "image": "/media/polpics/sonia-sidhu_uShwhVR.jpg"
+    },
+    {
+      "name": "Maninder Sidhu",
+      "url": "/politicians/maninder-sidhu/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Brampton East" } },
+      "image": "/media/polpics/maninder-sidhu_DdrVX3R.jpg"
+    },
+    {
+      "name": "Amandeep Sodhi",
+      "url": "/politicians/amandeep-sodhi/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Brampton Centre" } },
+      "image": "/media/polpics/amandeep-sodhi.jpg"
+    },
+    {
+      "name": "Evan Solomon",
+      "url": "/politicians/evan-solomon/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Toronto Centre" } },
+      "image": "/media/polpics/evan-solomon.jpg"
+    },
+    {
+      "name": "Charles Sousa",
+      "url": "/politicians/charles-sousa/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Mississauga\u2014Lakeshore" } },
+      "image": "/media/polpics/charles-sousa_wGpsSWP.jpg"
+    },
+    {
+      "name": "Matt Strauss",
+      "url": "/politicians/matt-strauss/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "ON", "name": { "en": "Kitchener South\u2014Hespeler" } },
+      "image": "/media/polpics/matt-strauss.jpg"
+    },
+    {
+      "name": "Jenna Sudds",
+      "url": "/politicians/jenna-sudds/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Kanata" } },
+      "image": "/media/polpics/jenna-sudds_jpHgvDd.jpg"
+    },
+    {
+      "name": "Kristina Tesser Derksen",
+      "url": "/politicians/kristina-tesser/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": {
+        "province": "ON",
+        "name": { "en": "Milton East\u2014Halton Hills South" }
+      },
+      "image": "/media/polpics/kristina-tesser.jpg"
+    },
+    {
+      "name": "Ryan Turnbull",
+      "url": "/politicians/ryan-turnbull/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Whitby" } },
+      "image": "/media/polpics/ryan-turnbull_wTpNmo9.jpg"
+    },
+    {
+      "name": "Rechie Valdez",
+      "url": "/politicians/rechie-valdez/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Mississauga\u2014Streetsville" } },
+      "image": "/media/polpics/rechie-valdez_MckgsjI.jpg"
+    },
+    {
+      "name": "Anita Vandenbeld",
+      "url": "/politicians/anita-vandenbeld/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Ottawa West\u2014Nepean" } },
+      "image": "/media/polpics/anita-vandenbeld_g5wGlqD.jpg"
+    },
+    {
+      "name": "Adam van Koeverden",
+      "url": "/politicians/adam-van-koeverden/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Burlington North\u2014Milton West" } },
+      "image": "/media/polpics/adam-van-koeverden_fLS4Fd4.jpg"
+    },
+    {
+      "name": "Jean Yip",
+      "url": "/politicians/jean-yip/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Scarborough\u2014Agincourt" } },
+      "image": "/media/polpics/jean-yip_sjncOhD.jpg"
+    },
+    {
+      "name": "Salma Zahid",
+      "url": "/politicians/salma-zahid/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": {
+        "province": "ON",
+        "name": { "en": "Scarborough Centre\u2014Don Valley East" }
+      },
+      "image": "/media/polpics/salma-zahid_YCTfR79.jpg"
+    },
+    {
+      "name": "John Zerucelli",
+      "url": "/politicians/john-zerucelli/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "ON", "name": { "en": "Etobicoke North" } },
+      "image": "/media/polpics/john-zerucelli.jpg"
+    },
+    {
+      "name": "Sean Casey",
+      "url": "/politicians/sean-casey/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "PE", "name": { "en": "Charlottetown" } },
+      "image": "/media/polpics/sean-casey_3Q2rlym.jpg"
+    },
+    {
+      "name": "Kent MacDonald",
+      "url": "/politicians/kent-macdonald/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "PE", "name": { "en": "Cardigan" } },
+      "image": "/media/polpics/kent-macdonald.jpg"
+    },
+    {
+      "name": "Heath MacDonald",
+      "url": "/politicians/heath-macdonald/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "PE", "name": { "en": "Malpeque" } },
+      "image": "/media/polpics/heath-macdonald_Nabr3hU.jpg"
+    },
+    {
+      "name": "Bobby Morrissey",
+      "url": "/politicians/bobby-morrissey/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "PE", "name": { "en": "Egmont" } },
+      "image": "/media/polpics/bobby-morrissey_ocxYSew.jpg"
+    },
+    {
+      "name": "Tatiana Auguste",
+      "url": "/politicians/tatiana-auguste/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Terrebonne" } },
+      "image": "/media/polpics/tatiana-auguste.jpg"
+    },
+    {
+      "name": "Xavier Barsalou-Duval",
+      "url": "/politicians/xavier-barsalou-duval/",
+      "current_party": { "short_name": { "en": "Bloc" } },
+      "current_riding": {
+        "province": "QC",
+        "name": { "en": "Pierre-Boucher\u2014Les Patriotes\u2014Verch\u00e8res" }
+      },
+      "image": "/media/polpics/xavier-barsalou-duval_j0aQLOo.jpg"
+    },
+    {
+      "name": "Mario Beaulieu",
+      "url": "/politicians/mario-beaulieu/",
+      "current_party": { "short_name": { "en": "Bloc" } },
+      "current_riding": { "province": "QC", "name": { "en": "La Pointe-de-l'\u00cele" } },
+      "image": "/media/polpics/mario-beaulieu_TgR3r2y.jpg"
+    },
+    {
+      "name": "Rachel Bendayan",
+      "url": "/politicians/rachel-bendayan/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Outremont" } },
+      "image": "/media/polpics/rachel-bendayan_aNODHei.jpg"
+    },
+    {
+      "name": "Luc Berthold",
+      "url": "/politicians/luc-berthold/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "QC",
+        "name": { "en": "M\u00e9gantic\u2014L\u2019\u00c9rable\u2014Lotbini\u00e8re" }
+      },
+      "image": "/media/polpics/luc-berthold_OGKDLrw.jpg"
+    },
+    {
+      "name": "Yves-Fran\u00e7ois Blanchet",
+      "url": "/politicians/yves-francois-blanchet/",
+      "current_party": { "short_name": { "en": "Bloc" } },
+      "current_riding": { "province": "QC", "name": { "en": "Beloeil\u2014Chambly" } },
+      "image": "/media/polpics/yves-francois-blanchet_pf19klv.jpg"
+    },
+    {
+      "name": "Maxime Blanchette-Joncas",
+      "url": "/politicians/maxime-blanchette-joncas/",
+      "current_party": { "short_name": { "en": "Bloc" } },
+      "current_riding": {
+        "province": "QC",
+        "name": { "en": "Rimouski-Neigette\u2014Mitis\u2014Matap\u00e9dia\u2014Les Basques" }
+      },
+      "image": "/media/polpics/maxime-blanchette-joncas_Z1cfHHs.jpg"
+    },
+    {
+      "name": "Patrick Bonin",
+      "url": "/politicians/patrick-bonin/",
+      "current_party": { "short_name": { "en": "Bloc" } },
+      "current_riding": { "province": "QC", "name": { "en": "Repentigny" } },
+      "image": "/media/polpics/patrick-bonin.jpg"
+    },
+    {
+      "name": "\u00c9lisabeth Bri\u00e8re",
+      "url": "/politicians/elisabeth-briere/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Sherbrooke" } },
+      "image": "/media/polpics/elisabeth-briere_bGnMSNd.jpg"
+    },
+    {
+      "name": "Alexis Brunelle-Duceppe",
+      "url": "/politicians/alexis-brunelle-duceppe/",
+      "current_party": { "short_name": { "en": "Bloc" } },
+      "current_riding": { "province": "QC", "name": { "en": "Lac-Saint-Jean" } },
+      "image": "/media/polpics/alexis-brunelle-duceppe_8G1qnkA.jpg"
+    },
+    {
+      "name": "Fran\u00e7ois-Philippe Champagne",
+      "url": "/politicians/francois-philippe-champagne/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Saint-Maurice\u2014Champlain" } },
+      "image": "/media/polpics/francois-philippe-champagne_sXyYRLc.jpg"
+    },
+    {
+      "name": "Martin Champoux",
+      "url": "/politicians/martin-champoux/",
+      "current_party": { "short_name": { "en": "Bloc" } },
+      "current_riding": { "province": "QC", "name": { "en": "Drummond" } },
+      "image": "/media/polpics/martin-champoux_rjBP42k.jpg"
+    },
+    {
+      "name": "Sophie Chatel",
+      "url": "/politicians/sophie-chatel/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Pontiac\u2014Kitigan Zibi" } },
+      "image": "/media/polpics/sophie-chatel_x6AuHIN.jpg"
+    },
+    {
+      "name": "Madeleine Chenette",
+      "url": "/politicians/madeleine-chenette/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Th\u00e9r\u00e8se-De Blainville" } },
+      "image": "/media/polpics/madeleine-chenette.jpg"
+    },
+    {
+      "name": "Marianne Dandurand",
+      "url": "/politicians/marianne-dandurand/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Compton\u2014Stanstead" } },
+      "image": "/media/polpics/marianne-dandurand.jpg"
+    },
+    {
+      "name": "Claude DeBellefeuille",
+      "url": "/politicians/claude-debellefeuille/",
+      "current_party": { "short_name": { "en": "Bloc" } },
+      "current_riding": { "province": "QC", "name": { "en": "Vall\u00e9e-du-Haut-Saint-Laurent" } },
+      "image": "/media/polpics/claude-debellefeuille.jpg"
+    },
+    {
+      "name": "G\u00e9rard Deltell",
+      "url": "/politicians/gerard-deltell/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "QC",
+        "name": { "en": "Louis-Saint-Laurent\u2014Akiawenhrahk" }
+      },
+      "image": "/media/polpics/gerard-deltell_nDknfVA.jpg"
+    },
+    {
+      "name": "Alexis Desch\u00eanes",
+      "url": "/politicians/alexis-deschenes/",
+      "current_party": { "short_name": { "en": "Bloc" } },
+      "current_riding": {
+        "province": "QC",
+        "name": { "en": "Gasp\u00e9sie\u2014Les \u00celes-de-la-Madeleine\u2014Listuguj" }
+      },
+      "image": "/media/polpics/alexis-deschenes.jpg"
+    },
+    {
+      "name": "Caroline Desrochers",
+      "url": "/politicians/caroline-desrochers/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Trois-Rivi\u00e8res" } },
+      "image": "/media/polpics/caroline-desrochers.jpg"
+    },
+    {
+      "name": "Anju Dhillon",
+      "url": "/politicians/anju-dhillon/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Dorval\u2014Lachine\u2014LaSalle" } },
+      "image": "/media/polpics/anju-dhillon_ip5pFgb.jpg"
+    },
+    {
+      "name": "Jean-Yves Duclos",
+      "url": "/politicians/jean-yves-duclos/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Qu\u00e9bec Centre" } },
+      "image": "/media/polpics/jean-yves-duclos_I1PSQKx.jpg"
+    },
+    {
+      "name": "Fay\u00e7al El-Khoury",
+      "url": "/politicians/faycal-el-khoury/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Laval\u2014Les \u00celes" } },
+      "image": "/media/polpics/faycal-el-khoury_iRJBx9k.jpg"
+    },
+    {
+      "name": "Greg Fergus",
+      "url": "/politicians/greg-fergus/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Hull\u2014Aylmer" } },
+      "image": "/media/polpics/greg-fergus_bh4mVLe.jpg"
+    },
+    {
+      "name": "Rh\u00e9al Fortin",
+      "url": "/politicians/rheal-fortin/",
+      "current_party": { "short_name": { "en": "Bloc" } },
+      "current_riding": { "province": "QC", "name": { "en": "Rivi\u00e8re-du-Nord" } },
+      "image": "/media/polpics/rheal-fortin_FqA03vd.jpg"
+    },
+    {
+      "name": "Anna Gainey",
+      "url": "/politicians/anna-gainey/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": {
+        "province": "QC",
+        "name": { "en": "Notre-Dame-de-Gr\u00e2ce\u2014Westmount" }
+      },
+      "image": "/media/polpics/anna-gainey_Faj4MoI.jpg"
+    },
+    {
+      "name": "Jean-Denis Garon",
+      "url": "/politicians/jean-denis-garon/",
+      "current_party": { "short_name": { "en": "Bloc" } },
+      "current_riding": { "province": "QC", "name": { "en": "Mirabel" } },
+      "image": "/media/polpics/jean-denis-garon_jih2yy7.jpg"
+    },
+    {
+      "name": "Marie-H\u00e9l\u00e8ne Gaudreau",
+      "url": "/politicians/marie-helene-gaudreau/",
+      "current_party": { "short_name": { "en": "Bloc" } },
+      "current_riding": { "province": "QC", "name": { "en": "Laurentides\u2014Labelle" } },
+      "image": "/media/polpics/marie-helene-gaudreau_Qo3ezpf.jpg"
+    },
+    {
+      "name": "Bernard G\u00e9n\u00e9reux",
+      "url": "/politicians/bernard-genereux/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "QC",
+        "name": {
+          "en": "C\u00f4te-du-Sud\u2014Rivi\u00e8re-du-Loup\u2014Kataskomiq\u2014T\u00e9miscouata"
+        }
+      },
+      "image": "/media/polpics/bernard-genereux_Wmbh1kz.jpg"
+    },
+    {
+      "name": "Maril\u00e8ne Gill",
+      "url": "/politicians/marilene-gill/",
+      "current_party": { "short_name": { "en": "Bloc" } },
+      "current_riding": {
+        "province": "QC",
+        "name": { "en": "C\u00f4te-Nord\u2014Kawawachikamach\u2014Nitassinan" }
+      },
+      "image": "/media/polpics/marilene-gill_THVWehk.jpg"
+    },
+    {
+      "name": "Daniel Gobeil",
+      "url": "/politicians/daniel-gobeil/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Chicoutimi\u2014Le Fjord" } },
+      "image": "/media/polpics/daniel-gobeil.jpg"
+    },
+    {
+      "name": "Jo\u00ebl Godin",
+      "url": "/politicians/joel-godin/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "QC",
+        "name": { "en": "Saint-Augustin\u2014Portneuf\u2014Jacques-Cartier" }
+      },
+      "image": "/media/polpics/joel-godin.jpg"
+    },
+    {
+      "name": "Jacques Gourde",
+      "url": "/politicians/jacques-gourde/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "QC", "name": { "en": "L\u00e9vis\u2014Lotbini\u00e8re" } },
+      "image": "/media/polpics/jacques-gourde_aKf6V1k.jpg"
+    },
+    {
+      "name": "Jason Groleau",
+      "url": "/politicians/jason-groleau/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "QC", "name": { "en": "Beauce" } },
+      "image": "/media/polpics/jason-groleau.jpg"
+    },
+    {
+      "name": "Claude Guay",
+      "url": "/politicians/claude-guay/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": {
+        "province": "QC",
+        "name": { "en": "LaSalle\u2014\u00c9mard\u2014Verdun" }
+      },
+      "image": "/media/polpics/claude-guay.jpg"
+    },
+    {
+      "name": "Mandy Gull-Masty",
+      "url": "/politicians/mandy-gull-masty/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": {
+        "province": "QC",
+        "name": { "en": "Abitibi\u2014Baie-James\u2014Nunavik\u2014Eeyou" }
+      },
+      "image": "/media/polpics/mandy-gull-masty.jpg"
+    },
+    {
+      "name": "Gabriel Hardy",
+      "url": "/politicians/gabriel-hardy/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "QC", "name": { "en": "Montmorency\u2014Charlevoix" } },
+      "image": "/media/polpics/gabriel-hardy.jpg"
+    },
+    {
+      "name": "Anthony Housefather",
+      "url": "/politicians/anthony-housefather/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Mount Royal" } },
+      "image": "/media/polpics/anthony-housefather_0kM1bLa.jpg"
+    },
+    {
+      "name": "Angelo Iacono",
+      "url": "/politicians/angelo-iacono/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Alfred-Pellan" } },
+      "image": "/media/polpics/angelo-iacono_bFAXPDG.jpg"
+    },
+    {
+      "name": "M\u00e9lanie Joly",
+      "url": "/politicians/melanie-joly/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Ahuntsic-Cartierville" } },
+      "image": "/media/polpics/melanie-joly_mfJiR3P.jpg"
+    },
+    {
+      "name": "Natilien Joseph",
+      "url": "/politicians/natilien-joseph/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Longueuil\u2014Saint-Hubert" } },
+      "image": "/media/polpics/natilien-joseph.jpg"
+    },
+    {
+      "name": "Annie Koutrakis",
+      "url": "/politicians/annie-koutrakis/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Vimy" } },
+      "image": "/media/polpics/annie-koutrakis_DkUO2Ws.jpg"
+    },
+    {
+      "name": "Emmanuella Lambropoulos",
+      "url": "/politicians/emmanuella-lambropoulos/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Saint-Laurent" } },
+      "image": "/media/polpics/emmanuella-lambropoulos_YXOsj6J.jpg"
+    },
+    {
+      "name": "Linda Lapointe",
+      "url": "/politicians/linda-lapointe/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Rivi\u00e8re-des-Mille-\u00celes" } },
+      "image": "/media/polpics/linda-lapointe.jpg"
+    },
+    {
+      "name": "Andr\u00e9anne Larouche",
+      "url": "/politicians/andreanne-larouche/",
+      "current_party": { "short_name": { "en": "Bloc" } },
+      "current_riding": { "province": "QC", "name": { "en": "Shefford" } },
+      "image": "/media/polpics/andreanne-larouche_xTzLd7j.jpg"
+    },
+    {
+      "name": "Patricia Lattanzio",
+      "url": "/politicians/patricia-lattanzio/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": {
+        "province": "QC",
+        "name": { "en": "Saint-L\u00e9onard\u2014Saint-Michel" }
+      },
+      "image": "/media/polpics/patricia-lattanzio_d05TJ7w.jpg"
+    },
+    {
+      "name": "St\u00e9phane Lauzon",
+      "url": "/politicians/stephane-lauzon/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": {
+        "province": "QC",
+        "name": { "en": "Argenteuil\u2014Papineau\u2014Des Collines" }
+      },
+      "image": "/media/polpics/stephane-lauzon_JxFLydo.jpg"
+    },
+    {
+      "name": "Steeve Lavoie",
+      "url": "/politicians/steeve-lavoie/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Beauport\u2014Limoilou" } },
+      "image": "/media/polpics/steeve-lavoie.jpg"
+    },
+    {
+      "name": "\u00c9ric Lefebvre",
+      "url": "/politicians/eric-lefebvre/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "QC",
+        "name": { "en": "Richmond\u2014Arthabaska\u2014des-Sources" }
+      },
+      "image": "/media/polpics/eric-lefebvre.jpg"
+    },
+    {
+      "name": "Carlos Leit\u00e3o",
+      "url": "/politicians/carlos-leitao/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Marc-Aur\u00e8le-Fortin" } },
+      "image": "/media/polpics/carlos-leitao.jpg"
+    },
+    {
+      "name": "S\u00e9bastien Lemire",
+      "url": "/politicians/sebastien-lemire/",
+      "current_party": { "short_name": { "en": "Bloc" } },
+      "current_riding": { "province": "QC", "name": { "en": "Abitibi\u2014T\u00e9miscamingue" } },
+      "image": "/media/polpics/sebastien-lemire_Ffcd0xA.jpg"
+    },
+    {
+      "name": "Jo\u00ebl Lightbound",
+      "url": "/politicians/joel-lightbound/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Louis-H\u00e9bert" } },
+      "image": "/media/polpics/joel-lightbound_Fji5l7c.jpg"
+    },
+    {
+      "name": "Steven MacKinnon",
+      "url": "/politicians/steven-mackinnon/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Gatineau" } },
+      "image": "/media/polpics/steven-mackinnon_UDyVQvR.jpg"
+    },
+    {
+      "name": "Marie-Gabrielle M\u00e9nard",
+      "url": "/politicians/marie-gabrielle-menard/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Hochelaga\u2014Rosemont-Est" } },
+      "image": "/media/polpics/marie-gabrielle-menard.jpg"
+    },
+    {
+      "name": "Alexandra Mendes",
+      "url": "/politicians/alexandra-mendes/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Brossard\u2014Saint-Lambert" } },
+      "image": "/media/polpics/alexandra-mendes_kUJSfth.jpg"
+    },
+    {
+      "name": "Marjorie Michel",
+      "url": "/politicians/marjorie-michel/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Papineau" } },
+      "image": "/media/polpics/marjorie-michel.jpg"
+    },
+    {
+      "name": "Marc Miller",
+      "url": "/politicians/marc-miller/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": {
+        "province": "QC",
+        "name": { "en": "Ville-Marie\u2014Le Sud-Ouest\u2014\u00cele-des-Soeurs" }
+      },
+      "image": "/media/polpics/marc-miller_O7x5bAv.jpg"
+    },
+    {
+      "name": "Christine Normandin",
+      "url": "/politicians/christine-normandin/",
+      "current_party": { "short_name": { "en": "Bloc" } },
+      "current_riding": { "province": "QC", "name": { "en": "Saint-Jean" } },
+      "image": "/media/polpics/christine-normandin_d3eyFyk.jpg"
+    },
+    {
+      "name": "Bienvenu-Olivier Ntumba",
+      "url": "/politicians/bienvenu-olivier-ntumba/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": {
+        "province": "QC",
+        "name": { "en": "Mont-Saint-Bruno\u2014L\u2019Acadie" }
+      },
+      "image": "/media/polpics/bienvenu-olivier-ntumba.jpg"
+    },
+    {
+      "name": "Pierre Paul-Hus",
+      "url": "/politicians/pierre-paul-hus/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "QC",
+        "name": { "en": "Charlesbourg\u2014Haute-Saint-Charles" }
+      },
+      "image": "/media/polpics/pierre-paul-hus_zDzmNRF.jpg"
+    },
+    {
+      "name": "Yves Perron",
+      "url": "/politicians/yves-perron/",
+      "current_party": { "short_name": { "en": "Bloc" } },
+      "current_riding": { "province": "QC", "name": { "en": "Berthier\u2014Maskinong\u00e9" } },
+      "image": "/media/polpics/yves-perron_4nfdxEt.jpg"
+    },
+    {
+      "name": "Louis Plamondon",
+      "url": "/politicians/louis-plamondon/",
+      "current_party": { "short_name": { "en": "Bloc" } },
+      "current_riding": {
+        "province": "QC",
+        "name": { "en": "B\u00e9cancour\u2014Nicolet\u2014Saurel\u2014Aln\u00f4bak" }
+      },
+      "image": "/media/polpics/louis-plamondon_VS2DIPJ.jpg"
+    },
+    {
+      "name": "Nathalie Provost",
+      "url": "/politicians/nathalie-provost/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": {
+        "province": "QC",
+        "name": { "en": "Ch\u00e2teauguay\u2014Les Jardins-de-Napierville" }
+      },
+      "image": "/media/polpics/nathalie-provost.jpg"
+    },
+    {
+      "name": "Jacques Ramsay",
+      "url": "/politicians/jacques-ramsay/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "La Prairie\u2014Atateken" } },
+      "image": "/media/polpics/jacques-ramsay.jpg"
+    },
+    {
+      "name": "Sherry Romanado",
+      "url": "/politicians/sherry-romanado/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": {
+        "province": "QC",
+        "name": { "en": "Longueuil\u2014Charles-LeMoyne\u2014Greenfield Park" }
+      },
+      "image": "/media/polpics/sherry-romanado_fNX6LGd.jpg"
+    },
+    {
+      "name": "Abdelhaq Sari",
+      "url": "/politicians/abdelhaq-sari/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Bourassa" } },
+      "image": "/media/polpics/abdelhaq-sari.jpg"
+    },
+    {
+      "name": "Francis Scarpaleggia",
+      "url": "/politicians/francis-scarpaleggia/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Lac-Saint-Louis" } },
+      "image": "/media/polpics/francis-scarpaleggia_1TgzZBY.jpg"
+    },
+    {
+      "name": "Peter Schiefke",
+      "url": "/politicians/peter-schiefke/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Vaudreuil" } },
+      "image": "/media/polpics/peter-schiefke_hQiXPsp.jpg"
+    },
+    {
+      "name": "Mario Simard",
+      "url": "/politicians/mario-simard/",
+      "current_party": { "short_name": { "en": "Bloc" } },
+      "current_riding": {
+        "province": "QC",
+        "name": { "en": "Jonqui\u00e8re\u2014H\u00e9bertville\u2014Pays-des-Bleuets" }
+      },
+      "image": "/media/polpics/mario-simard_IQUFZYU.jpg"
+    },
+    {
+      "name": "Gabriel Ste-Marie",
+      "url": "/politicians/gabriel-ste-marie/",
+      "current_party": { "short_name": { "en": "Bloc" } },
+      "current_riding": { "province": "QC", "name": { "en": "Joliette\u2014Manawan" } },
+      "image": "/media/polpics/gabriel-ste-marie_J0brle4.jpg"
+    },
+    {
+      "name": "Eric St-Pierre",
+      "url": "/politicians/eric-st-pierre/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Honor\u00e9-Mercier" } },
+      "image": "/media/polpics/eric-st-pierre.jpg"
+    },
+    {
+      "name": "Luc Th\u00e9riault",
+      "url": "/politicians/luc-theriault/",
+      "current_party": { "short_name": { "en": "Bloc" } },
+      "current_riding": { "province": "QC", "name": { "en": "Montcalm" } },
+      "image": "/media/polpics/luc-theriault_xbJDNGp.jpg"
+    },
+    {
+      "name": "Dominique Vien",
+      "url": "/politicians/dominique-vien/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "QC",
+        "name": { "en": "Bellechasse\u2014Les Etchemins\u2014L\u00e9vis" }
+      },
+      "image": "/media/polpics/dominique-vien_GYEM0Fr.jpg"
+    },
+    {
+      "name": "Louis Villeneuve",
+      "url": "/politicians/louis-villeneuve/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Brome\u2014Missisquoi" } },
+      "image": "/media/polpics/louis-villeneuve.jpg"
+    },
+    {
+      "name": "Tim Watchorn",
+      "url": "/politicians/tim-watchorn/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Les Pays-d'en-Haut" } },
+      "image": "/media/polpics/tim-watchorn.jpg"
+    },
+    {
+      "name": "Sameer Zuberi",
+      "url": "/politicians/sameer-zuberi/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "QC", "name": { "en": "Pierrefonds\u2014Dollard" } },
+      "image": "/media/polpics/sameer-zuberi_5jTrtaT.jpg"
+    },
+    {
+      "name": "Buckley Belanger",
+      "url": "/politicians/buckley-belanger/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": {
+        "province": "SK",
+        "name": { "en": "Desneth\u00e9\u2014Missinippi\u2014Churchill River" }
+      },
+      "image": "/media/polpics/buckley-belanger.jpg"
+    },
+    {
+      "name": "Kelly Block",
+      "url": "/politicians/kelly-block/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "SK", "name": { "en": "Carlton Trail\u2014Eagle Creek" } },
+      "image": "/media/polpics/kelly-block_6Kqhocb.jpg"
+    },
+    {
+      "name": "Steven Bonk",
+      "url": "/politicians/steven-bonk/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "SK", "name": { "en": "Souris\u2014Moose Mountain" } },
+      "image": "/media/polpics/steven-bonk.jpg"
+    },
+    {
+      "name": "Rosemarie Falk",
+      "url": "/politicians/rosemarie-falk/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "SK",
+        "name": { "en": "Battlefords\u2014Lloydminster\u2014Meadow Lake" }
+      },
+      "image": "/media/polpics/rosemarie-falk_Am2qBJW.jpg"
+    },
+    {
+      "name": "Randy Hoback",
+      "url": "/politicians/randy-hoback/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "SK", "name": { "en": "Prince Albert" } },
+      "image": "/media/polpics/randy-hoback_AH9PcKh.jpg"
+    },
+    {
+      "name": "Michael Kram",
+      "url": "/politicians/michael-kram/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "SK", "name": { "en": "Regina\u2014Wascana" } },
+      "image": "/media/polpics/michael-kram_868LQta.jpg"
+    },
+    {
+      "name": "Jeremy Patzer",
+      "url": "/politicians/jeremy-patzer/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "SK",
+        "name": { "en": "Swift Current\u2014Grasslands\u2014Kindersley" }
+      },
+      "image": "/media/polpics/jeremy-patzer_INpohhh.jpg"
+    },
+    {
+      "name": "Brad Redekopp",
+      "url": "/politicians/brad-redekopp/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "SK", "name": { "en": "Saskatoon West" } },
+      "image": "/media/polpics/brad-redekopp_0x8x3nJ.jpg"
+    },
+    {
+      "name": "Andrew Scheer",
+      "url": "/politicians/andrew-scheer/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "SK", "name": { "en": "Regina\u2014Qu'Appelle" } },
+      "image": "/media/polpics/andrew-scheer_jZ6RVMc.jpg"
+    },
+    {
+      "name": "Warren Steinley",
+      "url": "/politicians/warren-steinley/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "SK", "name": { "en": "Regina\u2014Lewvan" } },
+      "image": "/media/polpics/warren-steinley_SPHg1Tn.jpg"
+    },
+    {
+      "name": "Corey Tochor",
+      "url": "/politicians/corey-tochor/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "SK", "name": { "en": "Saskatoon East" } },
+      "image": "/media/polpics/corey-tochor_zkLRs6D.jpg"
+    },
+    {
+      "name": "Fraser Tolmie",
+      "url": "/politicians/fraser-tolmie/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": {
+        "province": "SK",
+        "name": { "en": "Moose Jaw\u2014Lake Centre\u2014Lanigan" }
+      },
+      "image": "/media/polpics/fraser-tolmie_5iWmDz1.jpg"
+    },
+    {
+      "name": "Kevin Waugh",
+      "url": "/politicians/kevin-waugh/",
+      "current_party": { "short_name": { "en": "Conservative" } },
+      "current_riding": { "province": "SK", "name": { "en": "Saskatoon South" } },
+      "image": "/media/polpics/kevin-waugh_meOI9Zl.jpg"
+    },
+    {
+      "name": "Brendan Hanley",
+      "url": "/politicians/brendan-hanley/",
+      "current_party": { "short_name": { "en": "Liberal" } },
+      "current_riding": { "province": "YT", "name": { "en": "Yukon" } },
+      "image": "/media/polpics/brendan-hanley_iV6sJLW.jpg"
+    }
+  ],
+  "pagination": { "offset": 0, "limit": 500, "next_url": null, "previous_url": null }
+}

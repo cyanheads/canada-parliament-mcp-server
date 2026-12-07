@@ -20,11 +20,14 @@ import {
   rawBill,
   rawPerson,
   rawVote,
+  realParticipants,
+  realVotes44,
   rosterUrl,
   settle,
   setup,
   teardown,
   votes,
+  votesUrl,
 } from '../fixtures/vote-tools/harness.js';
 
 const NONVOTERS =
@@ -162,6 +165,52 @@ describe('canparl_get_vote production contract', () => {
       expect((data.ballots as { ballot: string }[]).every((row) => row.ballot === canonical)).toBe(
         true,
       );
+    },
+  );
+  it.each<[string | undefined, string[]]>([
+    [undefined, ['1', '2', '3', '4']],
+    ['Paired', ['1', '3']],
+    ['Yea', ['1']],
+    ['Nay', ['2', '4']],
+  ])(
+    'carries the House paired flag on each ballot and matches ballot %s by it',
+    async (ballot, expected) => {
+      votes(http, [
+        rawVote(901, {
+          DecisionDivisionNumberOfYeas: 1,
+          DecisionDivisionNumberOfNays: 2,
+          DecisionDivisionNumberOfPaired: 2,
+        }),
+      ]);
+      ballots(http, [
+        rawPerson(1, { IsVoteYea: 'true', IsVoteNay: 'false', IsVotePaired: 'true' }),
+        rawPerson(2, { VoteValueName: 'Nay', IsVotePaired: 'false' }),
+        rawPerson(3, { VoteValueName: 'Paired' }),
+        rawPerson(4, { VoteValueName: 'Nay' }),
+      ]);
+      const data = ballotParity(await call({ ballot }), getVoteTool);
+      const rows = {
+        '1': ['Yea', true],
+        '2': ['Nay', false],
+        '3': ['Paired', true],
+        '4': ['Nay', null],
+      };
+      expect(
+        (data.ballots as { personId: string; ballot: string; paired: unknown }[]).map((row) => [
+          row.personId,
+          row.ballot,
+          row.paired,
+        ]),
+      ).toEqual(expected.map((id) => [id, ...rows[id as keyof typeof rows]]));
+      expect(data).toMatchObject({
+        tally: { yea: 1, nay: 2, paired: 2 },
+        byParty: [{ party: 'Liberal', yea: 1, nay: 2, paired: 2, total: 4 }],
+        ballotsTotal: 4,
+        ballotsMatched: expected.length,
+        tallyMatchesBallots: true,
+        appliedFilters: { ballot: ballot ?? null },
+        notice: NONVOTERS,
+      });
     },
   );
   it.each([
@@ -389,8 +438,6 @@ describe('canparl_get_vote production contract', () => {
         allowed: [...PARTIES, 'Historical caucus', 'Bloc', 'Green'],
       },
     ],
-    [{ province: 'PQ' }, { field: 'province', rejected: 'PQ', allowed: provinces }],
-    [{ province: 'Pacific' }, { field: 'province', rejected: 'Pacific', allowed: provinces }],
     [
       { session: '35-2' },
       {
@@ -417,11 +464,27 @@ describe('canparl_get_vote production contract', () => {
   it.each<[Record<string, unknown>, FilterRejection]>([
     [{ ballot: 'Absent' }, { field: 'ballot', rejected: 'Absent', allowed: ballotValues }],
     [{ ballot: 'Didn’t vote' }, { field: 'ballot', rejected: 'Didn’t', allowed: ballotValues }],
+    [{ province: 'PQ' }, { field: 'province', rejected: 'PQ', allowed: provinces }],
+    [{ province: 'Pacific' }, { field: 'province', rejected: 'Pacific', allowed: provinces }],
   ])('rejects invalid ballot filter %j before HTTP', async (input, expected) => {
     feed();
     const result = await call(input);
     failure(result, getVoteTool.errors!.find((error) => error.reason === 'invalid_ballot_filter')!);
     assertFilterRejection(result, expected);
+    expect(http.calls).toHaveLength(0);
+  });
+  it.each<[string, Record<string, unknown>]>([
+    ['a division absent from its session', { number: 99999 }],
+    ['a listed division', {}],
+    ['an omitted session', { session: undefined }],
+    ['a session absent from the division picker', { session: '35-2' }],
+    ['an invalid caucus beside it', { party: 'Imaginary' }],
+  ])('rejects an unknown province before any request for %s', async (_case, input) => {
+    feed();
+    http.route({ match: current, respond: Response.json([rawBill()]) });
+    const result = await call({ province: 'XX', ...input });
+    failure(result, getVoteTool.errors!.find((error) => error.reason === 'invalid_ballot_filter')!);
+    assertFilterRejection(result, { field: 'province', rejected: 'XX', allowed: provinces });
     expect(http.calls).toHaveLength(0);
   });
   it.each(['M2897', '-41', '28.97', 'river-example'])(
@@ -475,6 +538,157 @@ describe('canparl_get_vote production contract', () => {
         error: { code: JsonRpcErrorCode.InvalidParams },
       });
       expect(http.calls).toHaveLength(0);
+    },
+  );
+});
+
+describe('canparl_get_vote on real 44-1 divisions where a member voted while paired', () => {
+  let http: ReturnType<typeof setup>;
+  beforeEach(() => {
+    http = setup(['45-1', '44-1']);
+  });
+  afterEach(() => teardown(http));
+  type Row = { personId: string; ballot: string; paired: boolean | null };
+  function division(number: 321 | 323) {
+    http.route(
+      { match: votesUrl('44-1'), respond: () => new Response(realVotes44()) },
+      { match: detailUrl('44-1', number), respond: () => new Response(realParticipants(number)) },
+    );
+  }
+  const call = (number: 321 | 323, input: Record<string, unknown> = {}) =>
+    settle(runToolContract(getVoteTool, { session: '44-1', number, ...input }));
+  const rows = (data: Record<string, unknown>) => data.ballots as Row[];
+  const party = (name: string, yea: number, nay: number, paired: number, total: number) => ({
+    party: name,
+    yea,
+    nay,
+    paired,
+    total,
+  });
+  it.each<[321 | 323, Record<string, unknown>, number, unknown[], [string, string][]]>([
+    [
+      323,
+      { billCode: 'C-13', yeas: 301, nays: 1, paired: 14 },
+      315,
+      [
+        party('Bloc Québécois', 28, 0, 1, 29),
+        party('Conservative', 104, 0, 6, 109),
+        party('Green Party', 2, 0, 0, 2),
+        party('Independent', 2, 0, 0, 2),
+        party('Liberal', 141, 1, 7, 149),
+        party('NDP', 24, 0, 0, 24),
+      ],
+      [['89139', 'Yea']],
+    ],
+    [
+      321,
+      { billCode: 'S-5', yeas: 168, nays: 142, paired: 12 },
+      320,
+      [
+        party('Bloc Québécois', 0, 28, 1, 29),
+        party('Conservative', 0, 110, 5, 113),
+        party('Green Party', 0, 2, 0, 2),
+        party('Independent', 1, 2, 0, 3),
+        party('Liberal', 143, 0, 6, 149),
+        party('NDP', 24, 0, 0, 24),
+      ],
+      [
+        ['63908', 'Nay'],
+        ['89139', 'Nay'],
+      ],
+    ],
+  ])(
+    'reads #%i whole, counting a member who voted while paired in yea or nay and in paired',
+    async (number, counts, total, byParty, votedWhilePaired) => {
+      division(number);
+      const data = ballotParity(await call(number, { limit: 400 }), getVoteTool);
+      expect(data).toMatchObject({
+        division: { session: '44-1', number, ...counts },
+        tally: { yea: counts.yeas, nay: counts.nays, paired: counts.paired },
+        ballotsTotal: total,
+        ballotsMatched: total,
+        tallyMatchesBallots: true,
+        notice: NONVOTERS,
+      });
+      expect(data.byParty).toEqual(byParty);
+      expect(
+        rows(data)
+          .filter((row) => row.paired && row.ballot !== 'Paired')
+          .map((row) => [row.personId, row.ballot]),
+      ).toEqual(votedWhilePaired);
+      expect(rows(data).every((row) => typeof row.paired === 'boolean')).toBe(true);
+    },
+  );
+  it("returns Liepert's #323 ballot as Yea with paired true", async () => {
+    division(323);
+    const data = ballotParity(await call(323, { personId: '89139' }), getVoteTool);
+    expect(data.ballots).toEqual([
+      {
+        personId: '89139',
+        name: 'Ron Liepert',
+        party: 'Conservative',
+        riding: 'Calgary Signal Hill',
+        province: 'Alberta',
+        ballot: 'Yea',
+        paired: true,
+        url: 'https://www.ourcommons.ca/Members/en/89139',
+      },
+    ]);
+    expect(data).toMatchObject({ ballotsTotal: 315, ballotsMatched: 1, tallyMatchesBallots: true });
+  });
+  const paired323 = [
+    ['104944', 'Paired'],
+    ['89156', 'Paired'],
+    ['84672', 'Paired'],
+    ['88938', 'Paired'],
+    ['59148', 'Paired'],
+    ['89139', 'Yea'],
+    ['89084', 'Paired'],
+    ['104555', 'Paired'],
+    ['88756', 'Paired'],
+    ['89408', 'Paired'],
+    ['89010', 'Paired'],
+    ['88384', 'Paired'],
+    ['13218', 'Paired'],
+    ['957', 'Paired'],
+  ];
+  const paired321 = [
+    ['104944', 'Paired'],
+    ['89156', 'Paired'],
+    ['84672', 'Paired'],
+    ['63908', 'Nay'],
+    ['59148', 'Paired'],
+    ['89139', 'Nay'],
+    ['104555', 'Paired'],
+    ['88756', 'Paired'],
+    ['89408', 'Paired'],
+    ['89010', 'Paired'],
+    ['13218', 'Paired'],
+    ['957', 'Paired'],
+  ];
+  it.each<[321 | 323, string, number, string[][] | null]>([
+    [323, 'Paired', 14, paired323],
+    [323, 'Yea', 301, null],
+    [323, 'nay', 1, null],
+    [321, 'Paired', 12, paired321],
+    [321, 'No', 142, null],
+    [321, 'Yea', 168, null],
+  ])(
+    'matches #%i ballot %s to the official tally, leaving whole-division totals unfiltered',
+    async (number, ballot, matched, expected) => {
+      division(number);
+      const all = ballotParity(await call(number, { limit: 400 }), getVoteTool);
+      const data = ballotParity(await call(number, { ballot, limit: 400 }), getVoteTool);
+      for (const key of ['division', 'tally', 'byParty', 'ballotsTotal', 'tallyMatchesBallots'])
+        expect(data[key]).toStrictEqual(all[key]);
+      expect(data).toMatchObject({ ballotsMatched: matched, totalCount: matched, shown: matched });
+      const canonical = (data.appliedFilters as { ballot: string }).ballot;
+      expect(
+        rows(data).every((row) =>
+          canonical === 'Paired' ? row.paired === true : row.ballot === canonical,
+        ),
+      ).toBe(true);
+      if (expected) expect(rows(data).map((row) => [row.personId, row.ballot])).toEqual(expected);
     },
   );
 });
