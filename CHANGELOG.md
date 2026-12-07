@@ -2,6 +2,10 @@
 
 All notable changes to this project. Each entry links to its full per-version file in [changelog/](changelog/).
 
+## [0.4.1](changelog/0.4.x/0.4.1.md) — 2026-12-07
+
+A member who voted while paired no longer fails a division, bill summaries and milestones add Ottawa calendar dates, and bill text can be filtered by phrase. Slow bill-text reads no longer hold up other LEGISinfo reads.
+
 ## [0.4.0](changelog/0.4.x/0.4.0.md) — 2026-12-03 · ⚠️ Breaking
 
 Read more of the official bill dossier and page sponsored bills and Hansard speeches in a stable order.
