@@ -2,6 +2,10 @@
 
 All notable changes to this project. Each entry links to its full per-version file in [changelog/](changelog/).
 
+## [0.4.2](changelog/0.4.x/0.4.2.md) — 2026-12-12
+
+Find bills by reading or royal assent date and see whether their parliamentary session has ended.
+
 ## [0.4.1](changelog/0.4.x/0.4.1.md) — 2026-12-07
 
 A member who voted while paired no longer fails a division, bill summaries and milestones add Ottawa calendar dates, and bill text can be filtered by phrase. Slow bill-text reads no longer hold up other LEGISinfo reads.
