@@ -164,6 +164,7 @@ describe('canparl_search_votes production contract', () => {
     [{ dateTo: '2026-10-19' }, [10, 2]],
     [{ result: 'Tie' }, []],
     [{ result: 'Historical result', documentType: 'Historical category' }, [4]],
+    [{ documentType: 'Production of Papers' }, []],
     [{ subjectContains: 'absent' }, []],
     [{ limit: 4 }, [3, 10, 2, 4]],
     [{ limit: 100 }, [3, 10, 2, 4]],
@@ -177,11 +178,24 @@ describe('canparl_search_votes production contract', () => {
     expect((data.divisions as { number: number }[]).map((row) => row.number)).toEqual(numbers);
     if ('offset' in filters)
       expect(data).toMatchObject({ total: 4, notice: expect.stringContaining('offset 0') });
-    if (!numbers.length && !('offset' in filters))
+    if (!numbers.length && !('offset' in filters)) {
       expect(data).toMatchObject({
         total: 0,
         notice: expect.stringContaining('No divisions matched'),
       });
+      if ('documentType' in filters) expect(data.notice).toContain('documentType');
+      else expect(data.notice).not.toContain('documentType');
+    }
+  });
+  it('filters divisions by a historical document category', async () => {
+    const documentType = 'Production of Papers';
+    votes(http, [rawVote(1), rawVote(2, { DecisionDivisionDocumentTypeName: documentType })]);
+    const result = await call({ session: '45-1', documentType: 'production of papers' });
+    expect(parity(result, searchVotesTool)).toMatchObject({
+      total: 1,
+      divisions: [{ number: 2, documentType }],
+      appliedFilters: { documentType },
+    });
   });
   it('accepts advertised historical empty feeds and recognized labels without consulting current', async () => {
     votes(http, [], '38-1');

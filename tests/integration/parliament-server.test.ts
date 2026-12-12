@@ -251,6 +251,8 @@ describe.each([
     const bill =
       '(?:[Bb][Ii][Ll][Ll]\\s+)?[CcSs][-\\u0020\\u00A0\\u1680\\u2000-\\u200A\\u202F\\u205F\\u3000\\u2010-\\u2015\\u2212]?[1-9][0-9]*[A-Za-z]?';
     for (const [name, path, pattern] of [
+      ['canparl_search_bills', ['activityFrom'], '^\\s*(?:[0-9]{4}-[0-9]{2}-[0-9]{2}\\s*)?$'],
+      ['canparl_search_bills', ['activityTo'], '^\\s*(?:[0-9]{4}-[0-9]{2}-[0-9]{2}\\s*)?$'],
       ['canparl_search_votes', ['dateFrom'], '^\\s*(?:[0-9]{4}-[0-9]{2}-[0-9]{2}\\s*)?$'],
       ['canparl_get_vote', ['personId'], '^\\s*(?:[0-9]+\\s*)?$'],
       ['canparl_list_reference', ['session'], '^\\s*(?:[0-9]+-[0-9]+\\s*)?$'],
@@ -298,7 +300,12 @@ describe.each([
       billSchema.properties.bill!,
       outputOf('canparl_search_bills').properties.bills!.items,
       outputOf('canparl_get_bill_text').properties.bill!,
+      billSchema.properties.similarBills!.anyOf[0]!.items,
     ]) {
+      expect(summary.properties.sessionOngoing).toMatchObject({
+        type: ['boolean', 'null'],
+        description: expect.stringContaining('LEGISinfo'),
+      });
       expect(summary.properties.latestMajorStage!.anyOf[0]!.properties.chamber).toEqual({
         anyOf: [{ type: 'string', enum: ['House', 'Senate'] }, { type: 'null' }],
         description: expect.stringContaining('royal assent is reported as Senate'),
@@ -310,12 +317,26 @@ describe.each([
         description: expect.stringContaining('Ottawa calendar date (YYYY-MM-DD)'),
       });
     }
+    const sponsored =
+      outputOf('canparl_get_member').properties.sponsoredBills!.properties.items!.items.properties;
+    expect(sponsored).not.toHaveProperty('sessionOngoing');
+    expect(sponsored.status).toMatchObject({
+      description: expect.stringMatching(/OpenParliament.*canparl_get_bill.*session.*billCode/),
+    });
     const readings = ['house', 'senate'].flatMap((chamber) =>
       ['First', 'Second', 'Third'].map((stage) => `${chamber}${stage}Reading`),
     );
     expect(Object.keys(billSchema.properties.milestones!.properties)).toEqual(
       readings.flatMap((reading) => [reading, `${reading}OttawaDate`]),
     );
+    const searchRow = outputOf('canparl_search_bills').properties.bills!.items;
+    expect(Object.keys(searchRow.properties.milestones!.properties)).toEqual(
+      readings.map((reading) => `${reading}OttawaDate`),
+    );
+    expect(inputAt('canparl_search_bills', ['includeMilestones'])).toMatchObject({
+      type: 'boolean',
+      default: false,
+    });
     const reference = await call('canparl_list_reference', { topic: 'sessions' });
     expect(reference.isError).not.toBe(true);
     expect(reference.structuredContent).toMatchObject({
@@ -328,12 +349,32 @@ describe.each([
     expect(search.isError).not.toBe(true);
     expect(search.structuredContent).toMatchObject({
       total: 2,
-      bills: [{ session: '45-1', billCode: 'C-901' }],
+      bills: [{ session: '45-1', billCode: 'C-901', sessionOngoing: true }],
       pagination: { nextOffset: 1 },
       truncated: true,
     });
     expect(text(search)).toContain('Synthetic marine act C-901');
     expect(text(search)).toContain('nextOffset: 1');
+    expect(text(search)).not.toContain('milestones');
+    const dated = await call('canparl_search_bills', {
+      session: '45-1',
+      includeMilestones: true,
+      limit: 1,
+    });
+    expect(dated.structuredContent).toMatchObject({
+      bills: [
+        { milestones: Object.fromEntries(readings.map((key) => [`${key}OttawaDate`, null])) },
+      ],
+    });
+    const bounded = await call('canparl_search_bills', {
+      session: '45-1',
+      activityFrom: '2026-10-21',
+    });
+    expect(bounded.structuredContent).toMatchObject({
+      total: 0,
+      appliedFilters: { activityFrom: '2026-10-21', activityTo: null },
+    });
+    expect(text(bounded)).toContain('Widen or remove activityFrom and activityTo');
     const bills = search.structuredContent.bills as { session: string; billCode: string }[];
     const dossier = await call('canparl_get_bill', {
       session: bills[0]!.session,
@@ -341,6 +382,7 @@ describe.each([
     });
     expect(dossier.isError).not.toBe(true);
     expect(dossier.structuredContent).toMatchObject({
+      bill: { sessionOngoing: true },
       sponsor: { name: 'River Example', personId: '99001' },
       stages: {
         house: [

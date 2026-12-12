@@ -240,11 +240,12 @@ export function normalizeDate(value: string): string {
     throw invalid();
   return date;
 }
-/** Validate independently optional `dateFrom`/`dateTo` civil date bounds. */
-export function validateDateRange(from?: string, to?: string): void {
+/** Validate optional civil dates, naming the upper bound in a reversed-range error. */
+export function validateDateRange(from?: string, to?: string, upperField = 'dateTo'): void {
   if (from) normalizeDate(from);
   if (to) normalizeDate(to);
-  if (from && to && from > to) throw validationError('Expected a date no later than dateTo.');
+  if (from && to && from > to)
+    throw validationError(`Expected a date no later than ${upperField}.`);
 }
 
 /** Field path and accepted values a rejected filter reports in `data`. */

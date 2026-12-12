@@ -95,6 +95,10 @@ const reinstatementLink = (adjacent: 'previous' | 'next') =>
 export const BillSummarySchema = z
   .object({
     session: z.string().describe('Verified parliament-session token.'),
+    sessionOngoing: z
+      .boolean()
+      .nullable()
+      .describe('Whether LEGISinfo marks this bill’s session as ongoing, or null if unreported.'),
     billCode: z.string().describe('Canonical House or Senate bill code.'),
     longTitle: BilingualTextSchema.describe('Official long titles.'),
     shortTitle: BilingualTextSchema.describe('Official short titles.'),
@@ -504,7 +508,7 @@ export const getBillTool = tool('canparl_get_bill', {
     notice: z
       .string()
       .optional()
-      .describe('Limit clamp or source coverage guidance when applicable.'),
+      .describe('Limit clamp, source coverage or historical status guidance when applicable.'),
   },
   enrichmentTrailer: {
     appliedFilters: { render: (value) => renderValue(value, 'appliedFilters') },
@@ -564,6 +568,11 @@ export const getBillTool = tool('canparl_get_bill', {
         ...(Number(session.split('-')[0]) < 37
           ? [
               'This early session provides basic bill coverage; unavailable dossier fields remain null.',
+            ]
+          : []),
+        ...(result.data.bill.sessionOngoing === false && result.data.bill.royalAssentDate === null
+          ? [
+              'This session has ended. The status describes the bill in that session. Check reinstatement.as for a recorded successor and similarBills for related bills, which may all be earlier.',
             ]
           : []),
       ];

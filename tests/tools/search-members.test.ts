@@ -686,13 +686,36 @@ describe('canparl_search_members production contract', () => {
           );
       },
     );
-    it('rejects a past caucus on the current roster, whose vocabulary lacks it', async () => {
+    it.each([{}, { parliament: 45 }])('accepts absent historical caucuses on %j', async (input) => {
+      official(45);
+      const data = parity(await call({ ...input, party: 'Canadian Alliance' }), searchMembersTool);
+      expect(data).toMatchObject({
+        appliedFilters: { party: 'Canadian Alliance' },
+        members: [],
+        total: 0,
+        notice: expect.stringContaining('No MPs matched'),
+      });
+    });
+    it('accepts a noncatalog caucus only on the roster where it appears', async () => {
       official();
-      const result = await call({ party: 'Canadian Alliance' });
+      http.route({
+        match: parliamentRosterUrl(36),
+        respond: new Response(
+          collection('ArrayOfMemberOfParliament', 'MemberOfParliament', [
+            rawPerson(1, { CaucusShortName: 'Synthetic caucus' }),
+          ]),
+        ),
+      });
+      const past = await call({ parliament: 36, party: 'synthetic caucus' });
+      expect(parity(past, searchMembersTool)).toMatchObject({
+        total: 1,
+        members: [{ party: 'Synthetic caucus' }],
+      });
+      const result = await call({ party: 'Synthetic caucus' });
       failure(result, searchMembersTool.errors![1]!);
       assertFilterRejection(result, {
         field: 'party',
-        rejected: 'Canadian Alliance',
+        rejected: 'Synthetic caucus',
         allowed: [...PARTIES, 'Bloc', 'Green'],
       });
     });

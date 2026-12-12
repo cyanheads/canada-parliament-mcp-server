@@ -8,9 +8,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { JsonRecord } from '@/domain/schemas.js';
 import {
   parseBillDossier,
+  parseBillPublicationIndex,
   parseBillRecords,
   parseBillSummary,
   parseCurrentSession,
+  parseListedBill,
   parseSessions,
 } from '@/services/legisinfo/parsing.js';
 import { realDossier } from '../../fixtures/bill-tools/harness.js';
@@ -51,6 +53,33 @@ const real = (name: RealDossier) => {
 };
 
 describe('official bill records', () => {
+  it.each([42, false, 'not a date', '2026-02-29T12:30:00-05:00'])(
+    'preserves usable list rows with an unconvertible reading %j',
+    (value) => {
+      const bill = parseListedBill({ ...identity, PassedSenateThirdReadingDateTime: value });
+      expect(bill.milestones.senateThirdReadingOttawaDate).toBeNull();
+    },
+  );
+  it('converts offset list readings independently and keeps unknown days null', () => {
+    const row = {
+      ...identity,
+      PassedHouseFirstReadingDateTime: '1997-12-17T19:00:00.1-05:00',
+      PassedHouseSecondReadingDateTime: '2026-10-21T16:20:00.12-04:00',
+      PassedHouseThirdReadingDateTime: '2026-10-20T20:12:03.737-04:00',
+      PassedSenateFirstReadingDateTime: '2026-10-21T06:05:00',
+      PassedSenateSecondReadingDateTime: null,
+    };
+    expect(parseListedBill(row).milestones).toEqual({
+      houseFirstReadingOttawaDate: '1997-12-18',
+      houseSecondReadingOttawaDate: '2026-10-21',
+      houseThirdReadingOttawaDate: '2026-10-21',
+      senateFirstReadingOttawaDate: null,
+      senateSecondReadingOttawaDate: null,
+      senateThirdReadingOttawaDate: null,
+    });
+    expect(parseBillSummary(row)).not.toHaveProperty('milestones');
+    expect(dossier(row).milestones.senateFirstReadingOttawaDate).toBe('2026-10-21');
+  });
   it.each([
     [{ IsHouseBill: true, IsSenateBill: false, OriginatingChamberOrganizationId: 1 }, 'House'],
     [{ IsHouseBill: false, IsSenateBill: true, OriginatingChamberOrganizationId: 2 }, 'Senate'],
@@ -934,6 +963,27 @@ describe('dossier summary, notes, web references, and reading milestones', () =>
 });
 
 describe('dossier similar bills, reinstatement, and inter-chamber messages', () => {
+  it.each([
+    [{ DidReinstateFromPreviousSession: true }, '45-2', { session: '45-2', billCode: null }],
+    [{ ReinstatedFromBillNumberCode: 'S-9A' }, '45-2', { session: '45-2', billCode: 'S-9A' }],
+    [{ ReinstatedFromBillNumberCode: 'S-9A' }, '45-1', { session: null, billCode: 'S-9A' }],
+    [
+      { DidReinstateFromPreviousSession: false, ReinstatedFromBillNumberCode: 'S-9A' },
+      '45-2',
+      null,
+    ],
+    [{ DidReinstateFromPreviousSession: 'true' }, '45-2', null],
+    [{ ReinstatedFromBillNumberCode: 'S 9A' }, '45-2', null],
+    [{ DidReinstateInNextSession: true }, '45-2', null],
+  ] as const)(
+    'limits publication lineage to evidence %j alongside %s',
+    (fields, adjacent, from) => {
+      const row = { ...identity, SessionNumber: 3, ...fields, SimilarBills: 'bad' };
+      const result = parseBillPublicationIndex([row], '45-3', 'C-901', picker('45-3', adjacent));
+      expect(result.reinstatement.from).toEqual(from);
+    },
+  );
+
   const lineage = (rows: readonly { session: string; billCode: string }[] | null) =>
     rows?.map(({ session, billCode }) => `${session} ${billCode}`) ?? null;
   it('orders the six similar bills of 41-2 C-201 newest session first and links its predecessor', () => {
@@ -956,6 +1006,7 @@ describe('dossier similar bills, reinstatement, and inter-chamber messages', () 
     ]);
     expect(result.similarBills?.[0]).toEqual({
       session: '41-1',
+      sessionOngoing: false,
       billCode: 'C-201',
       longTitle: {
         en: 'An Act to amend the Income Tax Act (travel and accommodation deduction for tradespersons)',
@@ -1274,6 +1325,19 @@ describe('dossier similar bills, reinstatement, and inter-chamber messages', () 
 });
 
 describe('session evidence', () => {
+  it.each([
+    [{ IsSessionOngoing: true }, true],
+    [{ IsSessionOngoing: false }, false],
+    [{ IsSessionOngoing: null }, null],
+    [{}, null],
+  ] as const)('reads session evidence %j independently of the identity', (fields, expected) => {
+    expect(parseBillSummary({ ...identity, ...fields }).sessionOngoing).toBe(expected);
+  });
+  it.each(['true', 'false', 1, 0, {}, [[]]])('rejects non-boolean session evidence %j', (value) => {
+    const row = { ...identity, IsSessionOngoing: value };
+    expect(() => parseBillSummary(row)).toThrow(invalid);
+    expect(() => dossier({ ...identity, SimilarBills: [row] })).toThrow(invalid);
+  });
   it('uses exact picker selectors, excludes all, deduplicates and identifies basic coverage', () => {
     const html =
       '<a data-input="parlsession" data-value="all"></a><a data-input="other" data-value="99-1"></a>' +
@@ -1302,6 +1366,8 @@ describe('session evidence', () => {
       [],
       [identity],
       [{ ...identity, IsSessionOngoing: false }],
+      [{ ...identity, IsSessionOngoing: null }],
+      [{ ...identity, IsSessionOngoing: 'true' }],
       [
         { ...identity, IsSessionOngoing: true },
         { ...identity, ParliamentNumber: 46, IsSessionOngoing: true },

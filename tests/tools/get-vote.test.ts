@@ -123,6 +123,7 @@ describe('canparl_get_vote production contract', () => {
     [{ offset: 4 }, []],
     [{ offset: 10 }, []],
     [{ party: 'Historical CAUCUS' }, ['4']],
+    [{ party: 'Independent' }, []],
     [{ party: 'Green' }, []],
     [{ party: 'Bloc', province: 'ON' }, []],
     [{ party: '', province: ' ' }, ['3', '1', '2', '4']],
@@ -619,6 +620,16 @@ describe('canparl_get_vote on real 44-1 divisions where a member voted while pai
       expect(rows(data).every((row) => typeof row.paired === 'boolean')).toBe(true);
     },
   );
+  it('filters Independent ballots without narrowing the full division', async () => {
+    division(323);
+    const data = ballotParity(await call(323, { party: 'independent' }), getVoteTool);
+    expect(data).toMatchObject({
+      ballotsTotal: 315,
+      ballotsMatched: 2,
+      appliedFilters: { party: 'Independent' },
+      byParty: expect.arrayContaining([party('Independent', 2, 0, 0, 2)]),
+    });
+  });
   it("returns Liepert's #323 ballot as Yea with paired true", async () => {
     division(323);
     const data = ballotParity(await call(323, { personId: '89139' }), getVoteTool);

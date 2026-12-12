@@ -8,14 +8,17 @@ import {
   BILL_CODE_FORMAT,
   clampCount,
   compareBillCodes,
+  DATE_FORMAT,
   filterFailure,
   normalizeBillCode,
   normalizeChamber,
+  normalizeDate,
   normalizeFilter,
   normalizeSlug,
   normalizeVocabulary,
   paginate,
   textMatcher,
+  validateDateRange,
 } from '@/domain/normalization.js';
 import { BILL_STATUSES, BILL_TYPES, extendVocabulary } from '@/domain/reference-catalog.js';
 import { createRequestContext } from '@/domain/request-context.js';
@@ -35,6 +38,25 @@ import { formatResult, measuredTrailer } from './_format.js';
 import { formerMemberNotice, formerMemberRecovery, resolvePolitician } from './_member-identity.js';
 import { BillSummarySchema } from './get-bill.tool.js';
 
+const readingDay = z
+  .string()
+  .nullable()
+  .describe('Ottawa calendar date (YYYY-MM-DD), or null if absent or unconvertible.');
+const SearchBillSchema = BillSummarySchema.extend({
+  milestones: z
+    .object({
+      houseFirstReadingOttawaDate: readingDay,
+      houseSecondReadingOttawaDate: readingDay,
+      houseThirdReadingOttawaDate: readingDay,
+      senateFirstReadingOttawaDate: readingDay,
+      senateSecondReadingOttawaDate: readingDay,
+      senateThirdReadingOttawaDate: readingDay,
+    })
+    .strict()
+    .exactOptional()
+    .describe('Recorded reading dates, only when includeMilestones is true.'),
+}).describe('Official bill summary with optional reading dates.');
+
 const enrichment = {
   appliedFilters: z
     .object({
@@ -47,6 +69,11 @@ const enrichment = {
         .describe('Canonical chamber, or null.'),
       billType: z.string().nullable().describe('Canonical official bill type, or null.'),
       status: z.string().nullable().describe('Canonical official status, or null.'),
+      activityFrom: z
+        .string()
+        .nullable()
+        .describe('Inclusive Ottawa activity start date, or null.'),
+      activityTo: z.string().nullable().describe('Inclusive Ottawa activity end date, or null.'),
       sponsor: z
         .string()
         .nullable()
@@ -73,7 +100,7 @@ const enrichment = {
 /** Find official bills after applying all filters to the complete selected session. */
 export const searchBillsTool = tool('canparl_search_bills', {
   description:
-    'Find House and Senate bills in one session by title, number, type, chamber, status, or indexed MP sponsor. Sponsor results are the OpenParliament-indexed subset; fetch a bill for its sponsor, stages, divisions, and statute citation. Omitted session means the verified current official session. Follow nextOffset with identical filters.',
+    'Find House and Senate bills in one session by title, number, type, chamber, status, indexed MP sponsor, or dates of readings or royal assent. Set includeMilestones for the six Ottawa reading dates. Sponsor results are the OpenParliament-indexed subset; fetch a bill for its sponsor, stages, divisions, and statute citation. Omitted session means the verified current official session. Follow nextOffset with identical filters.',
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
   inputAliases: { query: 'titleContains' },
   input: z.object({
@@ -93,6 +120,18 @@ export const searchBillsTool = tool('canparl_search_bills', {
     status: OptionalStringSchema.describe(
       'Official bill status from canparl_list_reference topic bill_statuses.',
     ),
+    activityFrom: optionalFormat(DATE_FORMAT).describe(
+      'Inclusive Ottawa start date (YYYY-MM-DD) for a House or Senate reading or royal assent. If both bounds are set, the same event must satisfy both.',
+    ),
+    activityTo: optionalFormat(DATE_FORMAT).describe(
+      'Inclusive Ottawa end date (YYYY-MM-DD) for a House or Senate reading or royal assent. Either bound may be omitted.',
+    ),
+    includeMilestones: z
+      .boolean()
+      .default(false)
+      .describe(
+        'Include all six reading dates on each bill, independent of activity filters. Defaults to false.',
+      ),
     sponsor: OptionalStringSchema.describe(
       "MP OpenParliament slug or politician path/HTTPS URL (member.slug from canparl_get_member, or an includeFormer canparl_search_members row), or a current MP's official personId; Senators are not indexed. A digit-only value equal to a current personId, or its /politicians/<digits>/ path or profile URL, is read as that personId. Any other digit-only value is an OpenParliament ID; a notice names the former MP whose personId it also is.",
     ),
@@ -111,7 +150,7 @@ export const searchBillsTool = tool('canparl_search_bills', {
       .nonnegative()
       .describe('Exact matching count after all filters and before pagination.'),
     bills: z
-      .array(BillSummarySchema)
+      .array(SearchBillSchema)
       .describe(
         'Matching official bills ordered by chamber prefix, number, then split-bill suffix letter.',
       ),
@@ -126,6 +165,15 @@ export const searchBillsTool = tool('canparl_search_bills', {
   enrichment,
   enrichmentTrailer: measuredTrailer(enrichment),
   errors: [
+    {
+      reason: 'invalid_date_range',
+      code: JsonRpcErrorCode.ValidationError,
+      severity: 'notice',
+      when: 'An activity date names no calendar day, or the bounds are reversed.',
+      recovery:
+        'Retry canparl_search_bills with real YYYY-MM-DD dates and activityFrom no later than activityTo.',
+      retryable: false,
+    },
     {
       reason: 'unknown_session',
       code: JsonRpcErrorCode.ValidationError,
@@ -184,6 +232,17 @@ export const searchBillsTool = tool('canparl_search_bills', {
         sponsor = normalizeFilter('sponsor', input.sponsor, normalizeSlug) ?? null;
       } catch (error) {
         throw ctx.fail('invalid_bill_filter', ...filterFailure(error));
+      }
+      let activityFrom: string | undefined;
+      let activityTo: string | undefined;
+      try {
+        activityFrom = normalizeFilter('activityFrom', input.activityFrom, normalizeDate);
+        activityTo = normalizeFilter('activityTo', input.activityTo, normalizeDate);
+        normalizeFilter('activityFrom', activityFrom, (from) =>
+          validateDateRange(from, activityTo, 'activityTo'),
+        );
+      } catch (error) {
+        throw ctx.fail('invalid_date_range', ...filterFailure(error));
       }
       const official = getLegisinfoService();
       const resolved = await official.resolveSession(input.session, request);
@@ -248,6 +307,11 @@ export const searchBillsTool = tool('canparl_search_bills', {
         }
       }
       const titleMatches = input.titleContains ? textMatcher(input.titleContains) : null;
+      const bounded = activityFrom !== undefined || activityTo !== undefined;
+      const inRange = (day: string | null) =>
+        day !== null &&
+        (!activityFrom || day >= activityFrom) &&
+        (!activityTo || day <= activityTo);
       const filtered = result.data
         .filter(
           (bill) =>
@@ -256,6 +320,9 @@ export const searchBillsTool = tool('canparl_search_bills', {
             (!originatingChamber || bill.originatingChamber === originatingChamber) &&
             (!billType || bill.billType === billType) &&
             (!status || bill.status === status) &&
+            (!bounded ||
+              inRange(bill.royalAssentOttawaDate) ||
+              Object.values(bill.milestones).some(inRange)) &&
             (!titleMatches ||
               [bill.longTitle.en, bill.longTitle.fr, bill.shortTitle.en, bill.shortTitle.fr].some(
                 titleMatches,
@@ -268,7 +335,9 @@ export const searchBillsTool = tool('canparl_search_bills', {
       if (limit.notice) notices.push(limit.notice);
       if (page.total === 0)
         notices.push(
-          'No bills matched the applied filters; remove titleContains, status, or billType and retry canparl_search_bills.',
+          bounded
+            ? 'No bills matched the applied filters. Widen or remove activityFrom and activityTo and retry canparl_search_bills. Only recorded readings and royal assent with known Ottawa dates count.'
+            : 'No bills matched the applied filters; remove titleContains, status, or billType and retry canparl_search_bills.',
         );
       if (sponsor)
         notices.push(
@@ -286,6 +355,8 @@ export const searchBillsTool = tool('canparl_search_bills', {
           originatingChamber,
           billType,
           status,
+          activityFrom: activityFrom ?? null,
+          activityTo: activityTo ?? null,
           sponsor,
           sponsorName,
         },
@@ -299,7 +370,9 @@ export const searchBillsTool = tool('canparl_search_bills', {
       return {
         session,
         total: page.total,
-        bills: page.items,
+        bills: input.includeMilestones
+          ? page.items
+          : page.items.map(({ milestones, ...bill }) => bill),
         pagination: page.pagination,
         sponsorCoverage: sponsor ? ('openparliament_index' as const) : ('not_applied' as const),
         provenance,

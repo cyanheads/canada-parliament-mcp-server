@@ -11,7 +11,7 @@ export const BILL_TYPES = [
   'Senate Private Bill',
   'Senate Public Bill',
 ] as const;
-/** Initial official bill statuses; observations may extend this list. */
+/** Official bill statuses across sessions; observations may extend this list. */
 export const BILL_STATUSES = [
   'Outside the Order of Precedence',
   'Royal assent received',
@@ -26,6 +26,13 @@ export const BILL_STATUSES = [
   'Senate bill awaiting first reading in the House of Commons',
   'House of Commons bill awaiting first reading in the Senate',
   'Introduced as pro forma bill',
+  'Awaiting royal assent',
+  'Bill not proceeded with',
+  'At report stage in the Senate',
+  'At consideration in the House of Commons of amendments made by the Senate',
+  'At consideration in the Senate of amendments made by the House of Commons',
+  'Referred to committee before second reading in the House of Commons',
+  'At report stage and second reading in the House of Commons',
 ] as const;
 /** Official division result vocabulary. */
 export const VOTE_RESULTS = ['Agreed To', 'Negatived', 'Tie'] as const;
@@ -45,9 +52,30 @@ export const VOTE_DOCUMENT_TYPES = [
   'Ways and means',
   'Address in Reply',
   "Private Members' Motions",
+  'Production of Papers',
+  'Amendment to Report Stage Amendment',
 ] as const;
-/** Initial official caucuses, not an exhaustive historical list. */
-export const PARTIES = ['Liberal', 'Conservative', 'Bloc Québécois', 'NDP', 'Green Party'] as const;
+/** Caucuses from official House rosters and division ballots. Historical coverage is partial. */
+export const PARTIES = [
+  'Liberal',
+  'Conservative',
+  'Bloc Québécois',
+  'NDP',
+  'Green Party',
+  'Independent',
+  "People's Party",
+  'Co-operative Commonwealth Federation',
+  'Conservative Independent',
+  'Independent Conservative',
+  'PC',
+  'Canadian Alliance',
+  'Independent Bloc Québécois',
+  'Reform',
+  'Ind. CA',
+  'Forces et Démocratie',
+  'Groupe parlementaire québécois',
+  'Québec debout',
+] as const;
 /** Certain OpenParliament-to-official caucus aliases, only at filter boundaries. */
 export const OFFICIAL_PARTY_ALIASES: Readonly<Record<string, string>> = {
   Bloc: 'Bloc Québécois',

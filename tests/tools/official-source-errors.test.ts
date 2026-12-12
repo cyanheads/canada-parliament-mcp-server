@@ -328,7 +328,13 @@ describe('declared failure log level', () => {
     );
     for (const { tool, reason, code, severity } of entries)
       expect(severity, `${tool} ${reason}`).toBe(callerOutcomes.has(code) ? 'notice' : undefined);
-    expect(entries.filter((entry) => entry.severity === 'notice')).toHaveLength(27);
+    expect(entries).toContainEqual({
+      tool: 'canparl_search_bills',
+      reason: 'invalid_date_range',
+      code: JsonRpcErrorCode.ValidationError,
+      severity: 'notice',
+    });
+    expect(entries.filter((entry) => entry.severity === 'notice')).toHaveLength(28);
     expect(entries.filter((entry) => entry.severity === undefined)).toHaveLength(15);
   });
 });

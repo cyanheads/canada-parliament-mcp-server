@@ -79,7 +79,7 @@ const EntrySchema = z
 /** Discover canonical source-specific sessions and vocabulary without guessed coverage. */
 export const listReferenceTool = tool('canparl_list_reference', {
   description:
-    "List canonical session coverage and bill, division, and caucus vocabulary. Use source-specific terms when constructing filters. Omitted session means the verified current session for vocabulary. For topic sessions omit session; the entire global index is returned. Topic parties covers the current session only: its entries come from the current House roster, so a past division's caucuses come from canparl_get_vote byParty.",
+    "List canonical session coverage and bill, division, and caucus vocabulary. Use source-specific terms when constructing filters. Omitted session means the verified current session for vocabulary. For topic sessions omit session to get the entire global index. Topic parties covers the current session only. Its catalog includes historical caucuses, but observed reflects only the current House roster. For a past division's caucuses read canparl_get_vote byParty.",
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
   input: z.object({
     topic: TopicSchema,
@@ -136,7 +136,7 @@ export const listReferenceTool = tool('canparl_list_reference', {
       reason: 'incompatible_reference_session',
       code: JsonRpcErrorCode.ValidationError,
       severity: 'notice',
-      when: 'A session is supplied for the global sessions topic, or a session other than the current one for the parties topic, whose entries describe the current House roster.',
+      when: 'A session is supplied for the global sessions topic, or a session other than the current one for the parties topic, whose observations come from the current House roster.',
       recovery:
         "Call canparl_list_reference again without session: topic sessions lists the whole index and topic parties covers the current session only; for a past division's caucuses read canparl_get_vote byParty.",
       retryable: false,
@@ -163,7 +163,7 @@ export const listReferenceTool = tool('canparl_list_reference', {
       const official = getLegisinfoService();
       const house = getOurCommonsService();
       const current = await official.getCurrentSession(request);
-      // Party entries come from the current roster, which cannot describe another session's caucuses.
+      // Only the current roster supplies caucus observations.
       if (input.topic === 'parties' && selected !== undefined && selected !== current.data)
         throw ctx.fail(
           'incompatible_reference_session',
@@ -267,7 +267,7 @@ export const listReferenceTool = tool('canparl_list_reference', {
               input.topic === 'vote_results'
                 ? 'Official division result. OpenParliament uses Passed/Failed/Tie for results and Yes/No/Paired/Didn’t vote for ballots; official participant feeds do not list nonvoters.'
                 : input.topic === 'parties'
-                  ? 'Official current-roster caucus vocabulary, not an exhaustive historical list. canparl_get_vote also accepts caucuses observed in the full division participant feed.'
+                  ? 'Valid caucus filter even when absent from the current House roster (observed=false). Historical coverage is partial. canparl_get_vote also accepts caucuses recorded in the selected division.'
                   : 'Canonical source label; catalog labels remain valid filters even when no selected-session record uses them.',
           });
         if (input.topic === 'parties')

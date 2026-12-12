@@ -118,7 +118,9 @@ const SponsoredBillSchema = z
       'Introduction date YYYY-MM-DD from the sponsor index, or null.',
     ),
     title: BilingualTextSchema.describe('Source bill title translations.'),
-    status: nullableText().describe('OpenParliament status wording, or null.'),
+    status: nullableText().describe(
+      'OpenParliament status wording, or null. Call canparl_get_bill with this row’s session and billCode to check whether the session is ongoing.',
+    ),
     url: z.string().describe('Absolute HTTPS bill URL.'),
   })
   .strict()

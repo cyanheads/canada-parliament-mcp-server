@@ -66,6 +66,8 @@ const INTRODUCTION: Record<string, keyof Omit<BillTextIntroduction, 'explanatory
 export interface BillTextRequest {
   billCode: string;
   language: BillTextLanguage;
+  /** Only the dossier's verified previous-session identity can substitute in the XML. */
+  predecessor?: { session: string; billCode: string } | null;
   session: string;
 }
 
@@ -155,15 +157,25 @@ function lineOf(node: XmlNode | undefined, name: string): string | null {
 
 /** Lines of plain text, explanatory notes kept apart, and the labels waiting for their line. */
 interface Writer {
+  depth: number;
+  depths: number[];
   lines: string[];
   notes: string[];
   prefix: string;
   /** Counts changes to `prefix`, so a container can tell whether its content touched it. */
   version: number;
 }
-const writer = (): Writer => ({ lines: [], notes: [], prefix: '', version: 0 });
+const writer = (): Writer => ({
+  depth: 0,
+  depths: [],
+  lines: [],
+  notes: [],
+  prefix: '',
+  version: 0,
+});
 function emit(out: Writer, text: string | null): void {
   if (text === null) return;
+  out.depths.push(out.depth);
   out.lines.push(out.prefix ? `${out.prefix} ${text}` : text);
   if (out.prefix) {
     out.prefix = '';
@@ -173,6 +185,7 @@ function emit(out: Writer, text: string | null): void {
 /** A label nothing followed stands on its own line. */
 function flush(out: Writer): void {
   if (!out.prefix) return;
+  out.depths.push(out.depth);
   out.lines.push(out.prefix);
   out.prefix = '';
   out.version++;
@@ -186,6 +199,7 @@ function write(nodes: XmlNode[], out: Writer): void {
       continue;
     }
     const children = kids(node, name);
+    if (name === 'AmendedText') out.depth++;
     if (name === 'ExplanatoryNote') {
       const note = writer();
       write(children, note);
@@ -226,13 +240,15 @@ function write(nodes: XmlNode[], out: Writer): void {
       write(children, out);
       if (out.version !== version) flush(out);
     }
+    if (name === 'AmendedText') out.depth--;
   }
 }
 /** `{ text, explanatoryNotes }` for `nodes`, each null when empty. */
-function render(nodes: XmlNode[]): { text: string | null; explanatoryNotes: string | null } {
+function render(nodes: XmlNode[], depths?: (number[] | null)[]) {
   const out = writer();
   write(nodes, out);
   flush(out);
+  depths?.push(out.depths.some(Boolean) ? out.depths : null);
   return { text: out.lines.join('\n') || null, explanatoryNotes: out.notes.join('\n') || null };
 }
 
@@ -279,7 +295,11 @@ function identification(node: XmlNode, expected: BillTextRequest) {
   if (!parliament) return invalidResponse();
   const numbers = elements(kids(parliament, 'Parliament'));
   const session = `${positive(only(numbers, 'Number'), 'Number')}-${positive(only(numbers, 'Session'), 'Session')}`;
-  if (billNumber !== expected.billCode || session !== expected.session) invalidResponse();
+  if (
+    !(billNumber === expected.billCode && session === expected.session) &&
+    !(billNumber === expected.predecessor?.billCode && session === expected.predecessor.session)
+  )
+    invalidResponse();
   const history = only(children, 'BillHistory');
   const stages = history
     ? elements(kids(history, 'BillHistory')).filter(([name]) => name === 'Stages')
@@ -323,7 +343,10 @@ interface OpenHeading {
   path: string | null;
 }
 /** Body sections with their heading paths, and the headings with the section runs they span. */
-function body(node: XmlNode): { body: BillTextSection[]; headings: BillTextHeading[] } {
+function body(
+  node: XmlNode,
+  depths: (number[] | null)[],
+): { body: BillTextSection[]; headings: BillTextHeading[] } {
   const sections: BillTextSection[] = [];
   const headings: BillTextHeading[] = [];
   /** Headings still open: each level strictly deeper than the one before it. */
@@ -364,6 +387,7 @@ function body(node: XmlNode): { body: BillTextSection[]; headings: BillTextHeadi
       const marginalNote = children.find((part) => nameOf(part) === 'MarginalNote');
       const { text, explanatoryNotes } = render(
         children.filter((part) => part !== label && part !== marginalNote),
+        depths,
       );
       sections.push({
         offset: sections.length,
@@ -383,16 +407,19 @@ function body(node: XmlNode): { body: BillTextSection[]; headings: BillTextHeadi
       (textLength[heading.offset] as number);
   return { body: sections, headings };
 }
-function schedule(node: XmlNode): BillTextSchedule {
+function schedule(node: XmlNode, depths: (number[] | null)[]): BillTextSchedule {
   const children = kids(node, 'Schedule');
   const heading = children.find((part) => nameOf(part) === 'ScheduleFormHeading');
   const headingParts = heading ? kids(heading, 'ScheduleFormHeading') : [];
   const label = headingParts.find((part) => nameOf(part) === 'Label');
   const originatingRef = headingParts.find((part) => nameOf(part) === 'OriginatingRef');
-  const { text, explanatoryNotes } = render([
-    ...headingParts.filter((part) => part !== label && part !== originatingRef),
-    ...children.filter((part) => part !== heading),
-  ]);
+  const { text, explanatoryNotes } = render(
+    [
+      ...headingParts.filter((part) => part !== label && part !== originatingRef),
+      ...children.filter((part) => part !== heading),
+    ],
+    depths,
+  );
   return {
     label: lineOf(label, 'Label'),
     originatingRef: lineOf(originatingRef, 'OriginatingRef'),
@@ -427,14 +454,18 @@ export function parseBillText(xml: string, expected: BillTextRequest): BillTextD
   const identity = only(children, 'Identification');
   const main = only(children, 'Body');
   if (!identity || !main) return invalidResponse();
+  const amendmentDepths: BillTextDocument['amendmentDepths'] = { body: [], schedules: [] };
   return {
+    amendmentDepths,
     billCode: expected.billCode,
     session: expected.session,
     language: expected.language,
     ...identification(identity, expected),
     introduction: introduction(only(children, 'Introduction')),
-    ...body(main),
-    schedules: children.filter(([name]) => name === 'Schedule').map(([, node]) => schedule(node)),
+    ...body(main, amendmentDepths.body),
+    schedules: children
+      .filter(([name]) => name === 'Schedule')
+      .map(([, node]) => schedule(node, amendmentDepths.schedules)),
   };
 }
 

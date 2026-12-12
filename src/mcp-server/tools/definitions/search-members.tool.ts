@@ -244,7 +244,7 @@ export const searchMembersTool = tool('canparl_search_members', {
       severity: 'notice',
       when: 'Unknown province, a caucus absent from the searched roster and the catalog, or a parliament the official roster does not offer.',
       recovery:
-        'Retry canparl_search_members with a value the error lists: a caucus, a two-letter province abbreviation or full name, or an offered Parliament number. canparl_list_reference topic parties lists current caucuses.',
+        'Retry canparl_search_members with a listed caucus, two-letter province abbreviation, full province name, or offered Parliament number. canparl_list_reference topic parties lists known caucuses and marks those on the current roster.',
       retryable: false,
     },
     {

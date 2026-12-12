@@ -17,6 +17,7 @@ import type {
   BillSummary,
   Chamber,
   LegisinfoSession,
+  ListedBill,
   Publication,
   ReinstatementLink,
   SpeakerRuling,
@@ -188,7 +189,7 @@ export function parseBillRecords(body: string): JsonRecord[] {
 /** Canonical House or Senate bill code with an optional split-bill suffix letter. */
 const BILL_CODE = /^[CS]-[1-9]\d*[A-Z]?$/;
 /** Verified identity, never inferred from requested URL alone. */
-export function billIdentity(row: JsonRecord): { session: string; billCode: string } {
+function billIdentity(row: JsonRecord): { session: string; billCode: string } {
   const parliament = requiredInteger(row.ParliamentNumber);
   const session = requiredInteger(row.SessionNumber);
   const billCode = text(row.NumberCode);
@@ -270,6 +271,7 @@ export function parseBillSummary(row: JsonRecord, feed: Feed = 'list'): BillSumm
   const assent = utcInstant(text(row.ReceivedRoyalAssentDateTime), feed);
   return {
     ...identity,
+    sessionOngoing: bool(row.IsSessionOngoing),
     longTitle: bilingual(row, 'LongTitle'),
     shortTitle: bilingual(row, 'ShortTitle'),
     billType: text(row.BillDocumentTypeNameEn),
@@ -282,6 +284,22 @@ export function parseBillSummary(row: JsonRecord, feed: Feed = 'list'): BillSumm
     royalAssentDate: assent.instant,
     royalAssentOttawaDate: assent.ottawaDate,
     url: `https://www.parl.ca/legisinfo/en/bill/${identity.session}/${identity.billCode.toLowerCase()}`,
+  };
+}
+/** Only offset-bearing list clocks establish reading days. Dossiers also accept local clocks. */
+export function parseListedBill(row: JsonRecord): ListedBill {
+  const day = (value: JsonValue | undefined) =>
+    typeof value === 'string' ? utcInstant(value, 'list').ottawaDate : null;
+  return {
+    ...parseBillSummary(row),
+    milestones: {
+      houseFirstReadingOttawaDate: day(row.PassedHouseFirstReadingDateTime),
+      houseSecondReadingOttawaDate: day(row.PassedHouseSecondReadingDateTime),
+      houseThirdReadingOttawaDate: day(row.PassedHouseThirdReadingDateTime),
+      senateFirstReadingOttawaDate: day(row.PassedSenateFirstReadingDateTime),
+      senateSecondReadingOttawaDate: day(row.PassedSenateSecondReadingDateTime),
+      senateThirdReadingOttawaDate: day(row.PassedSenateThirdReadingDateTime),
+    },
   };
 }
 function parseStage(row: JsonRecord, chamber: Stage['chamber']): Stage {
@@ -340,17 +358,27 @@ function parseSimilarBills(value: JsonValue | undefined): BillSummary[] | null {
 }
 /**
  * One reinstatement direction from its flag and bill code. A code the flag denies is contradictory
- * evidence; a flag without a code keeps the code null.
+ * evidence; a flag without a code keeps the code null. Undefined denotes malformed evidence:
+ * invalid for a full dossier, never permission to accept a different XML identity.
  */
 function reinstatementLink(
-  flag: JsonValue | undefined,
-  code: JsonValue | undefined,
-  session: string | null,
-): ReinstatementLink | null {
-  const reinstated = bool(flag);
+  row: JsonRecord,
+  index: readonly LegisinfoSession[],
+  step: -1 | 1,
+): ReinstatementLink | null | undefined {
+  const flag = step === -1 ? row.DidReinstateFromPreviousSession : row.DidReinstateInNextSession;
+  const code = step === -1 ? row.ReinstatedFromBillNumberCode : row.ReinstatedAsBillNumberCode;
+  if (flag != null && typeof flag !== 'boolean') return;
+  if (code != null && typeof code !== 'string') return;
   const billCode = text(code);
-  if (billCode !== null && (!BILL_CODE.test(billCode) || reinstated === false)) invalidResponse();
-  return reinstated === true || billCode !== null ? { session, billCode } : null;
+  if (billCode !== null && (!BILL_CODE.test(billCode) || flag === false)) return;
+  if (!flag && billCode === null) return null;
+  const adjacent = requiredInteger(row.SessionNumber) + step;
+  const session =
+    index.find(
+      (entry) => entry.parliament === row.ParliamentNumber && entry.sessionNumber === adjacent,
+    )?.session ?? null;
+  return { session, billCode };
 }
 /** Require one exact bill record, without accepting additional dossier records. */
 function requireBillRecord(rows: JsonRecord[], session: string, billCode: string): JsonRecord {
@@ -383,9 +411,18 @@ function parsePublications(row: JsonRecord): Publication[] | null {
 }
 
 /** Match one dossier and read the official bill and publication identities needed for XML reads. */
-export function parseBillPublicationIndex(rows: JsonRecord[], session: string, billCode: string) {
+export function parseBillPublicationIndex(
+  rows: JsonRecord[],
+  session: string,
+  billCode: string,
+  index: readonly LegisinfoSession[],
+) {
   const row = requireBillRecord(rows, session, billCode);
-  return { bill: parseBillSummary(row, 'dossier'), publications: parsePublications(row) };
+  return {
+    bill: parseBillSummary(row, 'dossier'),
+    publications: parsePublications(row),
+    reinstatement: { from: reinstatementLink(row, index, -1) ?? null },
+  };
 }
 
 /** Reinstatement sessions stay within the same Parliament and must exist in its session index. */
@@ -404,12 +441,9 @@ export function parseBillDossier(
   const senateAffiliationId = integer(row.SponsorSenateSystemAffiliationId);
   const personId =
     row.SponsorPersonId == null ? null : String(requiredInteger(row.SponsorPersonId));
-  const parliament = requiredInteger(row.ParliamentNumber);
-  const sessionNumber = requiredInteger(row.SessionNumber);
-  const adjacent = (step: -1 | 1) =>
-    index.find(
-      (entry) => entry.parliament === parliament && entry.sessionNumber === sessionNumber + step,
-    )?.session ?? null;
+  const from = reinstatementLink(row, index, -1);
+  const as = reinstatementLink(row, index, 1);
+  if (from === undefined || as === undefined) invalidResponse();
   return {
     bill: parseBillSummary(row, 'dossier'),
     sponsor: {
@@ -487,18 +521,7 @@ export function parseBillDossier(
         type: bilingual(reference, 'WebReferenceTypeName'),
         url: bilingual(reference, 'Url'),
       })) ?? null,
-    reinstatement: {
-      from: reinstatementLink(
-        row.DidReinstateFromPreviousSession,
-        row.ReinstatedFromBillNumberCode,
-        adjacent(-1),
-      ),
-      as: reinstatementLink(
-        row.DidReinstateInNextSession,
-        row.ReinstatedAsBillNumberCode,
-        adjacent(1),
-      ),
-    },
+    reinstatement: { from, as },
     similarBills: parseSimilarBills(row.SimilarBills),
   };
 }

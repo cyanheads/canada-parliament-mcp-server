@@ -234,6 +234,12 @@ describe('canparl_search_bills production contract', () => {
       { name: 'First reading', chamber: 'House' },
     ]);
   });
+  it('keeps reading fields off default bill summaries on both surfaces', async () => {
+    feed([rawBill('C-38', { PassedHouseThirdReadingDateTime: '2026-10-20T20:12:03.737-04:00' })]);
+    const result = await call({ session: '45-1' });
+    expect(check(result)).toMatchObject({ total: 1, bills: [{ billCode: 'C-38' }] });
+    expect(JSON.stringify(result)).not.toMatch(/milestones|houseThirdReading/);
+  });
   it('reports list royal assent values as the UTC instants of their Ottawa clocks, each beside that clock’s day', async () => {
     feed([
       rawBill('C-15', { ReceivedRoyalAssentDateTime: '2026-03-26T06:50:00-04:00' }),
@@ -374,6 +380,17 @@ describe('canparl_search_bills production contract', () => {
     check(historical);
     expect(historical.structuredContent).toMatchObject({ total: 1, bills: [{ billCode: 'C-8' }] });
   });
+  it.each([true, false])('filters by Awaiting royal assent with a match: %s', async (present) => {
+    const status = 'Awaiting royal assent';
+    feed(present ? [rawBill('C-7', { StatusNameEn: status })] : rows);
+    const data = check(await call({ session: '45-1', status: 'awaiting royal assent' }));
+    expect(data).toMatchObject({
+      appliedFilters: { status },
+      total: present ? 1 : 0,
+      bills: present ? [{ billCode: 'C-7', status }] : [],
+    });
+    if (!present) expect(data.notice).toContain('No bills matched');
+  });
   it('recognizes known vocabulary even when no source row currently matches', async () => {
     feed([]);
     const result = await call({ session: '45-1', billType: 'House Government Bill' });
@@ -407,6 +424,142 @@ describe('canparl_search_bills production contract', () => {
   ];
   const codes = (result: Awaited<ReturnType<typeof call>>) =>
     (result.structuredContent as { bills: { billCode: string }[] }).bills.map((b) => b.billCode);
+  const c38 = rawBill('C-38', {
+    PassedHouseFirstReadingDateTime: '2026-09-21T11:17:05.263-04:00',
+    PassedHouseSecondReadingDateTime: '2026-09-22T19:59:59-04:00',
+    PassedHouseThirdReadingDateTime: '2026-10-20T20:12:03.737-04:00',
+    PassedSenateFirstReadingDateTime: '2026-10-21T06:05:00-04:00',
+    PassedSenateSecondReadingDateTime: '2026-10-27T06:15:00-04:00',
+    PassedSenateThirdReadingDateTime: '2026-10-28T06:05:00-04:00',
+    ReceivedRoyalAssentDateTime: '2026-10-29T06:00:00-04:00',
+  });
+  it('projects reading dates only on request across cached bill pages', async () => {
+    feed([c38, rawBill('C-40')]);
+    for (const [index, options] of [
+      { includeMilestones: true },
+      { includeMilestones: false },
+      {},
+      { includeMilestones: true },
+    ].entries()) {
+      const result = await call({ session: '45-1', limit: 1, ...options });
+      const data = check(result);
+      expect(data).toMatchObject({
+        total: 2,
+        bills: [{ billCode: 'C-38' }],
+        pagination: { nextOffset: 1 },
+        provenance: [{}, { url: listing(), cached: index > 0 }],
+      });
+      if (options.includeMilestones) {
+        expect(searchBillsTool.output.parse(data).bills[0]?.milestones).toEqual({
+          houseFirstReadingOttawaDate: '2026-09-21',
+          houseSecondReadingOttawaDate: '2026-09-22',
+          houseThirdReadingOttawaDate: '2026-10-21',
+          senateFirstReadingOttawaDate: '2026-10-21',
+          senateSecondReadingOttawaDate: '2026-10-27',
+          senateThirdReadingOttawaDate: '2026-10-28',
+        });
+      } else expect(JSON.stringify(result)).not.toContain('milestones');
+    }
+    expect(http.calls).toHaveLength(2);
+  });
+  it('matches one recorded activity within both Ottawa bounds exactly once', async () => {
+    feed([
+      c38,
+      rawBill('C-12', { ReceivedRoyalAssentDateTime: '2026-03-26T16:00:00-04:00' }),
+      rawBill('C-201'),
+    ]);
+    for (const [day, expected] of [
+      ['2026-03-26', ['C-12']],
+      ['2026-03-27', []],
+      ['2026-09-21', ['C-38']],
+      ['2026-09-22', ['C-38']],
+      ['2026-10-20', []],
+      ['2026-10-21', ['C-38']],
+      ['2026-10-22', []],
+      ['2026-10-27', ['C-38']],
+      ['2026-10-28', ['C-38']],
+      ['2026-10-29', ['C-38']],
+    ] as const) {
+      const result = await call({ session: '45-1', activityFrom: ` ${day} `, activityTo: day });
+      expect(check(result)).toMatchObject({
+        total: expected.length,
+        appliedFilters: { activityFrom: day, activityTo: day },
+      });
+      expect(codes(result)).toEqual(expected);
+      expect(JSON.stringify(result)).not.toContain('milestones');
+    }
+    expect(http.calls).toHaveLength(2);
+  });
+  it('applies open bounds before the cap and preserves the filtered ordering through past-end', async () => {
+    feed([
+      rawBill('C-1'),
+      ...Array.from({ length: 101 }, (_, index) =>
+        rawBill(`C-${102 - index}`, {
+          PassedSenateFirstReadingDateTime: '2026-10-20T20:00:00-04:00',
+        }),
+      ),
+      rawBill('C-103', { PassedHouseFirstReadingDateTime: '2026-10-19T10:00:00-04:00' }),
+    ]);
+    const input = { session: '45-1', activityFrom: '2026-10-21', limit: 101 };
+    const first = await call(input);
+    expect(check(first)).toMatchObject({ total: 101, shown: 100, pagination: { nextOffset: 100 } });
+    expect(codes(first)).toEqual(Array.from({ length: 100 }, (_, i) => `C-${i + 2}`));
+    expect(check(await call({ ...input, offset: 100, includeMilestones: true }))).toMatchObject({
+      total: 101,
+      bills: [{ billCode: 'C-102', milestones: { senateFirstReadingOttawaDate: '2026-10-21' } }],
+      pagination: { nextOffset: null },
+    });
+    expect(check(await call({ ...input, offset: 102 }))).toMatchObject({
+      total: 101,
+      bills: [],
+      notice: expect.stringContaining('offset is past'),
+    });
+    expect(check(await call({ session: '45-1', activityTo: '2026-10-19' }))).toMatchObject({
+      total: 1,
+      bills: [{ billCode: 'C-103' }],
+      appliedFilters: { activityFrom: null, activityTo: '2026-10-19' },
+    });
+  });
+  it('preserves sponsor coverage guidance when no indexed bill has a dated activity', async () => {
+    feed([c38, rawBill('C-201')]);
+    sponsor([['C-201']]);
+    const data = check(
+      await call({ session: '45-1', sponsor: 'synthetic-member', activityFrom: '2026-01-01' }),
+    );
+    expect(data.total).toBe(0);
+    expect(data.notice).toContain('Widen or remove activityFrom and activityTo');
+    expect(data.notice).toContain('Sponsor coverage is limited');
+  });
+  it.each([{}, { session: '45-1' }])(
+    'rejects invalid activity bounds before any request for %j',
+    async (session) => {
+      for (const field of ['activityFrom', 'activityTo']) {
+        assertArgumentRejection(await call({ ...session, [field]: 'tomorrow' }), {
+          lines: [`${field}: Expected a real calendar date written YYYY-MM-DD.`],
+          rejected: 'tomorrow',
+        });
+      }
+      for (const [input, field, shape] of [
+        [{ activityFrom: '2026-02-29' }, 'activityFrom', 'YYYY-MM-DD'],
+        [{ activityTo: '2026-13-01' }, 'activityTo', 'YYYY-MM-DD'],
+        [
+          { activityFrom: '2026-10-22', activityTo: '2026-10-21' },
+          'activityFrom',
+          'no later than activityTo',
+        ],
+      ] as const) {
+        const result = await call({ ...session, ...input });
+        assertError(
+          result,
+          'invalid_date_range',
+          JsonRpcErrorCode.ValidationError,
+          'Retry canparl_search_bills with real YYYY-MM-DD dates and activityFrom no later than activityTo.',
+        );
+        assertFilterRejection(result, { field, shape, rejected: Object.values(input)[0]! });
+      }
+      expect(http.calls).toHaveLength(0);
+    },
+  );
   it.each([
     [{}, ['C-2', 'C-15', 'C-15A', 'C-15B', 'C-16', 'S-1'], 2],
     [{ limit: 2, offset: 2 }, ['C-15A', 'C-15B'], 4],
@@ -443,6 +596,28 @@ describe('canparl_search_bills production contract', () => {
     const result = await call({ session: '45-1', sponsor: 'synthetic-member' });
     check(result);
     expect(codes(result)).toEqual(['C-15A', 'C-16']);
+  });
+  it('keeps each row’s session flag, including unknowns, independently of session discovery', async () => {
+    http.reset();
+    sessions(http, ['45-1', '44-1']);
+    http.route({
+      match: listing('44-1'),
+      respond: Response.json([
+        rawBill('C-63', { ParliamentNumber: 44, IsSessionOngoing: false }),
+        rawBill('C-64', { ParliamentNumber: 44, IsSessionOngoing: null }),
+        rawBill('C-65', { ParliamentNumber: 44, IsSessionOngoing: undefined }),
+      ]),
+    });
+    const result = check(await call({ session: '44-1' }));
+    expect(result.bills).toMatchObject([
+      {
+        billCode: 'C-63',
+        sessionOngoing: false,
+        status: 'At second reading in the House of Commons',
+      },
+      { billCode: 'C-64', sessionOngoing: null },
+      { billCode: 'C-65', sessionOngoing: null },
+    ]);
   });
   it('uses an explicitly selected historical session without consulting current', async () => {
     http.route({

@@ -55,6 +55,7 @@ describe('parseBillText on captured bills', () => {
         language: 'en',
       }),
     ).toEqual({
+      amendmentDepths: { body: [[0, 1, 1, 1, 1]], schedules: [] },
       billCode: 'C-202',
       session: '45-1',
       language: 'en',
@@ -240,6 +241,17 @@ describe('parseBillText on captured bills', () => {
 });
 
 describe('parseBillText conversion rules', () => {
+  it('keeps literal greater-than signs, mixed blocks, standalone labels and notes in plain text', () => {
+    expect(
+      sectionText(
+        '<Text>&gt; verbatim</Text><AmendedText><Text>A<Ins>B</Ins><Provision><Text>C</Text></Provision>D</Text><AmendedText><Paragraph><Label>(i)</Label></Paragraph><ExplanatoryNote><Text>Aside</Text></ExplanatoryNote></AmendedText></AmendedText><Text>End</Text>',
+      ),
+    ).toMatchObject({
+      text: '> verbatim\nAB\nC\nD\n(i)\nEnd',
+      explanatoryNotes: 'Aside',
+    });
+  });
+
   it('keeps mixed content in document order with inline markup as its text', () =>
     expect(
       sectionText(
@@ -371,6 +383,7 @@ describe('parseBillText conversion rules', () => {
 
   it('reads a sparse bill: no introduction, sponsor, history, or short title', () =>
     expect(parseBillText(bill(''), synthetic)).toEqual({
+      amendmentDepths: { body: [], schedules: [] },
       billCode: 'C-901',
       session: '45-1',
       language: 'en',
@@ -410,6 +423,19 @@ describe('parseBillText conversion rules', () => {
 });
 
 describe('parseBillText mixed content', () => {
+  it('tracks amendment depth across mixed runs, nested labels, notes and whole rows', () => {
+    const xml = bill(
+      '<Section><Text>A<AmendedText><Text>B</Text><AmendedText><Paragraph><Label>C</Label></Paragraph></AmendedText><ExplanatoryNote><Text>Note</Text></ExplanatoryNote><Text>D</Text></AmendedText>E</Text></Section><Section/>',
+      {
+        after:
+          '<Schedule><AmendedText><Schedule><row><entry>A</entry><entry>B</entry></row><row><entry/></row></Schedule></AmendedText></Schedule>',
+      },
+    );
+    const result = parseBillText(xml, synthetic);
+    expect(result.body[0]).toMatchObject({ text: 'A\nB\nC\nD\nE', explanatoryNotes: 'Note' });
+    expect(result.amendmentDepths).toEqual({ body: [[0, 1, 2, 1, 0], null], schedules: [[1]] });
+  });
+
   /** The text of a section whose one table holds `rows`. */
   const tableText = (rows: string) =>
     sectionText(`<TableGroup><table><tgroup><tbody>${rows}</tbody></tgroup></table></TableGroup>`)
@@ -494,6 +520,31 @@ describe('parseBillText mixed content', () => {
 });
 
 describe('parseBillText trust', () => {
+  const reinstated = {
+    ...synthetic,
+    session: '45-2',
+    predecessor: { session: '45-1', billCode: 'S-3' },
+  };
+  it('accepts either complete identity and keeps the requested bill', () => {
+    for (const shape of [{ number: 'S-3' }, { session: '2' }])
+      expect(parseBillText(bill('', shape), reinstated)).toMatchObject({
+        session: '45-2',
+        billCode: 'C-901',
+      });
+  });
+  it.each([
+    { number: 'S-3', session: '2' },
+    { number: 'C-901' },
+    { number: 'S-4' },
+    { number: 'S-3', parliament: '44' },
+    { number: 'S-3', lang: 'fr' },
+    { number: 'S-3', session: '3' },
+  ])('rejects a mismatch despite a predecessor link %j', (shape) => {
+    expect(() => parseBillText(bill('', shape), reinstated)).toThrow(
+      expect.objectContaining(invalid),
+    );
+  });
+
   it.each([
     ['a body cut between elements', (xml: string) => xml.slice(0, xml.indexOf('</Section>') + 10)],
     ['a body cut inside a tag', (xml: string) => xml.slice(0, xml.lastIndexOf('</Bill>') + 4)],

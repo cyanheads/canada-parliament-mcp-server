@@ -25,7 +25,7 @@ import {
 } from '@/domain/schemas.js';
 import { getLegisinfoService } from '@/services/legisinfo/index.js';
 import { BILL_TEXT_TIMEOUT_HINT } from '@/services/legisinfo/legisinfo-service.js';
-import type { BillTextSection } from '@/services/legisinfo/types.js';
+import type { BillTextDocument, BillTextSection } from '@/services/legisinfo/types.js';
 import {
   formatResult,
   measuredTrailer,
@@ -69,6 +69,31 @@ export function sectionsContaining(
     [section.marginalNote, section.text, section.explanatoryNotes].some(matches),
   );
 }
+const AMENDMENT_MARKER = '> ';
+/** The service returns a private copy. Only mark returned rows, after the plain-text search. */
+function markText(rows: BillTextDocument[PagedSegment], document: BillTextDocument, offset = 0) {
+  const { body, schedules } = document.amendmentDepths;
+  for (const [index, row] of rows.entries()) {
+    if (!('text' in row) || !row.text) continue;
+    const depths = 'offset' in row ? body[row.offset] : schedules[offset + index];
+    if (!depths) continue;
+    const lines = row.text.split('\n');
+    row.text = depths.map((depth, i) => `${AMENDMENT_MARKER.repeat(depth)}${lines[i]}`).join('\n');
+  }
+}
+/** Prefix sums keep overlapping heading spans linear without rendering the body for a headings page. */
+function markHeadingLengths(document: BillTextDocument) {
+  const lengths = [0];
+  let total = 0;
+  for (const depths of document.amendmentDepths.body) {
+    if (depths) for (const depth of depths) total += AMENDMENT_MARKER.length * depth;
+    lengths.push(total);
+  }
+  for (const heading of document.headings) {
+    heading.characters +=
+      (lengths[heading.offset + heading.count] as number) - (lengths[heading.offset] as number);
+  }
+}
 const HeadingSchema = z
   .object({
     index: z
@@ -103,7 +128,7 @@ const HeadingSchema = z
       .int()
       .nonnegative()
       .describe(
-        'Text length of the spanned sections in UTF-16 code units, for sizing a body page.',
+        'Text length of the spanned sections in UTF-16 code units, including any requested amendment markers, for sizing a body page.',
       ),
   })
   .strict()
@@ -196,7 +221,7 @@ const OutputSchema = z.object({
             .array(z.string().describe('One enclosing heading: its label and title, space-joined.'))
             .describe('Enclosing heading path, outermost first.'),
           text: text().describe(
-            'Whole section text: one line per block, labels opening their line, table cells joined by " | "; or null.',
+            'Whole section text, one line per block with labels first and table cells joined by " | ", or null. With markAmendedText each amended line starts with "> " per nesting level.',
           ),
           explanatoryNotes: explanatoryNotes(),
         })
@@ -214,7 +239,7 @@ const OutputSchema = z.object({
             'Provision the schedule belongs to, such as (Section 12), or null.',
           ),
           text: text().describe(
-            'Whole schedule text, nested schedules included, in the section text format; or null.',
+            'Whole schedule text including nested schedules in the section text format, or null. With markAmendedText each amended line starts with "> " per nesting level.',
           ),
           explanatoryNotes: explanatoryNotes(),
         })
@@ -301,6 +326,12 @@ export const getBillTextTool = tool('canparl_get_bill_text', {
     segment: optionalFormat(SEGMENT_FORMAT).describe(
       `One segment: ${SEGMENTS.join(', ')}. Omit for the whole text, or its outline above the 24000-byte threshold.`,
     ),
+    markAmendedText: z
+      .boolean()
+      .default(false)
+      .describe(
+        'Prefix each body or schedule line inside AmendedText with "> " per nesting level (default false). Explanatory notes stay plain. contains always searches the plain text.',
+      ),
     contains: OptionalStringSchema.describe(
       'Segment body only: keep the sections whose marginalNote, text, or explanatoryNotes in the selected language contain this literal text, never a label or heading path; matching ignores case, accents, dash and quote styles, and repeated whitespace. offset, limit, and pagination then count matching sections.',
     ),
@@ -430,7 +461,14 @@ export const getBillTextTool = tool('canparl_get_bill_text', {
           `publicationId: Expected one of this bill's publication IDs: ${ids.join(', ')}.`,
           { field: 'publicationId', allowed: ids },
         );
-      const read = await service.getBillText(session, billCode, chosen.id, input.language, request);
+      const read = await service.getBillText(
+        session,
+        billCode,
+        chosen.id,
+        input.language,
+        request,
+        dossier.data.predecessor,
+      );
       const enrichment = {
         appliedFilters: {
           session,
@@ -460,7 +498,13 @@ export const getBillTextTool = tool('canparl_get_bill_text', {
         },
       };
       const provenance = [...resolved.provenance, ...dossier.provenance, ...read.provenance];
+      if (input.markAmendedText && (segment === undefined || segment === 'headings'))
+        markHeadingLengths(data);
       if (segment === undefined) {
+        if (input.markAmendedText) {
+          markText(data.body, data);
+          markText(data.schedules, data);
+        }
         // Parsed for the output schema's key order, which the measure must share with the wire.
         const whole = OutputSchema.parse({
           ...head,
@@ -500,11 +544,13 @@ export const getBillTextTool = tool('canparl_get_bill_text', {
             : offset >= records.length
               ? `Offset ${offset} is past the end of the ${records.length} ${recordNames}; re-call with an offset below ${records.length}.`
               : undefined;
+      const page = records.slice(offset, end);
+      if (input.markAmendedText && paged !== 'headings') markText(page, data, offset);
       return {
         totalCount: records.length,
         kind: 'segment' as const,
         ...head,
-        [paged]: records.slice(offset, end),
+        [paged]: page,
         pagination: {
           segment: paged,
           offset,

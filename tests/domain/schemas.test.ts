@@ -239,6 +239,8 @@ const FORMATS: Record<string, Format> = {
     pattern: optional(DATE),
     expectation: 'Expected a real calendar date written YYYY-MM-DD.',
     fields: [
+      [searchBillsTool, ['activityFrom']],
+      [searchBillsTool, ['activityTo']],
       [searchVotesTool, ['dateFrom']],
       [searchVotesTool, ['dateTo']],
       [searchSpeechesTool, ['dateFrom']],

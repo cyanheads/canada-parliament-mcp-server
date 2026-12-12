@@ -101,6 +101,8 @@ const sparseSections: Record<string, unknown> = {
   reinstatement: { from: null, as: null },
 };
 const prose = ' Synthetic\rtext\nwith\r\n``` fences &amp; [links](https://evil.test) ';
+const historicalNotice =
+  'This session has ended. The status describes the bill in that session. Check reinstatement.as for a recorded successor and similarBills for related bills, which may all be earlier.';
 const decision = {
   'nested\r\nkey': [
     { text: prose, count: 0, flag: false, absent: null },
@@ -862,6 +864,7 @@ describe('canparl_get_bill production contract', () => {
     expect(domain).toEqual({
       bill: {
         session: '45-1',
+        sessionOngoing: true,
         billCode: 'C-901',
         longTitle: { en: 'Synthetic marine act', fr: 'Loi synthétique sur la mer' },
         shortTitle: { en: 'Marine Act', fr: 'Loi marine' },
@@ -1048,6 +1051,24 @@ describe('canparl_get_bill production contract', () => {
       expect(body(reply)).toContain('senateFirstReadingOttawaDate: 2025-12-11');
     });
   });
+  it('retains the last recorded status and stage of 44-1 C-63 after its session ends', async () => {
+    http.reset();
+    sessions(http, ['45-1', '44-1']);
+    http.route({
+      match: detail('C-63', '44-1'),
+      respond: Response.json([rawBill('C-63', { ParliamentNumber: 44, IsSessionOngoing: false })]),
+    });
+    const reply = await call({ session: '44-1', billCode: 'C-63' });
+    const full = check(reply);
+    expect(full.kind).toBeUndefined();
+    expect(reply.structuredContent).toMatchObject({ notice: historicalNotice });
+    expect(full.bill).toMatchObject({
+      sessionOngoing: false,
+      status: 'At second reading in the House of Commons',
+      latestMajorStage: { name: 'First reading', chamber: 'House' },
+      royalAssentDate: null,
+    });
+  });
   it('dates 36-1 C-2 royal assent at Ottawa midnight by its own day', async () => {
     http.reset();
     sessions(http, ['45-1', '36-1']);
@@ -1057,13 +1078,20 @@ describe('canparl_get_bill production contract', () => {
         rawBill('C-2', {
           ParliamentNumber: 36,
           SessionNumber: 1,
+          IsSessionOngoing: false,
           ReceivedRoyalAssentDateTime: '1997-12-18T00:00:00',
           PassedSenateThirdReadingDateTime: '1997-12-18T00:00:00',
         }),
       ]),
     });
-    const full = check(await call({ session: '36-1', billCode: 'C-2' }));
+    const reply = await call({ session: '36-1', billCode: 'C-2' });
+    const full = check(reply);
+    expect(reply.structuredContent).toMatchObject({
+      notice:
+        'This early session provides basic bill coverage; unavailable dossier fields remain null.',
+    });
     expect(full.bill).toMatchObject({
+      sessionOngoing: false,
       royalAssentDate: '1997-12-18T05:00:00Z',
       royalAssentOttawaDate: '1997-12-18',
     });
@@ -1096,12 +1124,13 @@ describe('canparl_get_bill production contract', () => {
             rawBill('S-12', {
               ParliamentNumber: 44,
               SessionNumber: 1,
+              IsSessionOngoing: false,
               OriginatingChamberNameEn: 'Senate',
               LatestCompletedMajorStageChamberNameEn: 'Senate',
               LatestCompletedMajorStageChamberOrganizationId: 2,
               ReceivedRoyalAssentDateTime: '2024-06-20T15:00:00',
             }),
-            rawBill('C-900', { ParliamentNumber: 44, SessionNumber: 2 }),
+            rawBill('C-900', { ParliamentNumber: 44, SessionNumber: 2, IsSessionOngoing: null }),
           ],
           DidReinstateFromPreviousSession: true,
           ReinstatedFromBillNumberCode: 'C-900',
@@ -1110,8 +1139,11 @@ describe('canparl_get_bill production contract', () => {
         }),
       ]),
     });
-    const full = check(await call());
+    const reply = await call();
+    const full = check(reply);
     expect(full.kind).toBeUndefined();
+    expect(full.bill.sessionOngoing).toBe(true);
+    expect(reply.structuredContent).not.toHaveProperty('notice');
     expect(full.interChamberMessages).toEqual([
       {
         name: { en: prose, fr: 'Message envoyé' },
@@ -1137,6 +1169,7 @@ describe('canparl_get_bill production contract', () => {
     expect(full.similarBills).toEqual([
       {
         session: '44-2',
+        sessionOngoing: null,
         billCode: 'C-900',
         ...summary,
         originatingChamber: 'House',
@@ -1147,6 +1180,7 @@ describe('canparl_get_bill production contract', () => {
       },
       {
         session: '44-1',
+        sessionOngoing: false,
         billCode: 'S-12',
         ...summary,
         originatingChamber: 'Senate',
@@ -1209,6 +1243,7 @@ describe('canparl_get_bill production contract', () => {
     expect(domain).toMatchObject({
       bill: {
         session: '35-2',
+        sessionOngoing: null,
         billCode: 'S-7',
         longTitle: { en: null, fr: null },
         shortTitle: { en: null, fr: null },
@@ -1518,15 +1553,22 @@ describe('canparl_get_bill production contract', () => {
       milestones: parsed.milestones,
       webReferences: [],
     });
-    const references = check(await call({ ...bill, section: 'webReferences' }));
+    const reply = await call({ ...bill, section: 'webReferences', limit: 150 });
+    const references = check(reply);
+    expect(reply.structuredContent).toMatchObject({
+      notice: `limit 150 exceeds the per-call maximum of 100; returned up to 100. This early session provides basic bill coverage; unavailable dossier fields remain null. ${historicalNotice}`,
+    });
+    expect(references.bill.sessionOngoing).toBe(false);
     expect(references).toMatchObject({ webReferences: [], disclosure: 'Section has no records.' });
   });
   it('outlines 41-2 C-201 now that its similar bills cross the threshold, counting all 19 sections', async () => {
     const bill = routeReal('41-2-c-201');
     const reply = await call({ session: bill.session, billCode: bill.billCode });
     const outline = check(reply);
+    expect(reply.structuredContent).toMatchObject({ notice: historicalNotice });
     expect(outline).toMatchObject({
       kind: 'outline',
+      bill: { sessionOngoing: false },
       reinstatement: { from: { session: '41-1', billCode: 'C-201' }, as: null },
       disclosure:
         'Dossier exceeds the 24000-byte outline threshold. Re-call with one section selector; collections use offset and limit. No records have been discarded.',
@@ -1672,6 +1714,7 @@ describe('canparl_get_bill production contract', () => {
     expect(page.similarBills).toEqual([
       {
         session: '37-1',
+        sessionOngoing: false,
         billCode: 'C-15',
         longTitle: {
           en: 'An Act to amend the Criminal Code and to amend other Acts',

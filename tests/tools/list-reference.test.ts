@@ -58,6 +58,73 @@ describe('canparl_list_reference production contract', () => {
       ],
     });
   });
+  const parties = [
+    'Independent',
+    "People's Party",
+    'Co-operative Commonwealth Federation',
+    'Conservative Independent',
+    'Independent Conservative',
+    'PC',
+    'Canadian Alliance',
+    'Independent Bloc Québécois',
+    'Reform',
+    'Ind. CA',
+    'Forces et Démocratie',
+    'Groupe parlementaire québécois',
+    'Québec debout',
+  ];
+  const statuses = [
+    'Awaiting royal assent',
+    'Bill not proceeded with',
+    'At report stage in the Senate',
+    'At consideration in the House of Commons of amendments made by the Senate',
+    'At consideration in the Senate of amendments made by the House of Commons',
+    'Referred to committee before second reading in the House of Commons',
+    'At report stage and second reading in the House of Commons',
+  ];
+  const categories = ['Production of Papers', 'Amendment to Report Stage Amendment'];
+  it.each([true, false])('lists each official label once with observed=%s', async (observed) => {
+    http.route(
+      {
+        match: listing(),
+        respond: Response.json([
+          rawBill('C-1'),
+          ...(observed ? statuses : []).map((StatusNameEn, index) =>
+            rawBill(`C-${index + 2}`, { StatusNameEn }),
+          ),
+        ]),
+      },
+      {
+        match: rosterUrl,
+        respond: new Response(
+          collection('ArrayOfMemberOfParliament', 'MemberOfParliament', [
+            rawPerson(1),
+            ...(observed ? parties : []).map((CaucusShortName, index) =>
+              rawPerson(index + 2, { CaucusShortName }),
+            ),
+          ]),
+        ),
+      },
+    );
+    votes(http, [
+      rawVote(1),
+      ...(observed ? categories : []).map((DecisionDivisionDocumentTypeName, index) =>
+        rawVote(index + 2, { DecisionDivisionDocumentTypeName }),
+      ),
+    ]);
+    for (const [topic, labels] of Object.entries({
+      parties,
+      bill_statuses: statuses,
+      vote_document_types: categories,
+    })) {
+      const data = parity(await call({ topic }), listReferenceTool);
+      const { entries } = listReferenceTool.output.parse(data);
+      for (const value of labels)
+        expect(entries.filter((entry) => entry.value === value)).toMatchObject([
+          { value, observed },
+        ]);
+    }
+  });
   it.each(['bill_types', 'bill_statuses', 'vote_results', 'vote_document_types', 'parties'])(
     'returns complete catalog plus observations for %s',
     async (topic) => {
@@ -80,7 +147,7 @@ describe('canparl_list_reference production contract', () => {
         match: rosterUrl,
         respond: new Response(
           collection('ArrayOfMemberOfParliament', 'MemberOfParliament', [
-            rawPerson(1, { CaucusShortName: 'Independent' }),
+            rawPerson(1, { CaucusShortName: 'Synthetic caucus' }),
           ]),
         ),
       });
@@ -88,7 +155,7 @@ describe('canparl_list_reference production contract', () => {
       const data = parity(result, listReferenceTool);
       const entries = data.entries as { value: string; source: string; observed: boolean | null }[];
       expect(entries).toHaveLength(
-        { bill_types: 6, bill_statuses: 14, vote_results: 4, vote_document_types: 10, parties: 8 }[
+        { bill_types: 6, bill_statuses: 21, vote_results: 4, vote_document_types: 12, parties: 21 }[
           topic
         ]!,
       );
@@ -97,7 +164,7 @@ describe('canparl_list_reference production contract', () => {
         bill_statuses: 'Synthetic status',
         vote_results: 'Historical result',
         vote_document_types: 'Synthetic category',
-        parties: 'Independent',
+        parties: 'Synthetic caucus',
       }[topic];
       expect(entries.find((entry) => entry.value === observed)).toMatchObject({ observed: true });
       expect(entries.some((entry) => entry.observed === false)).toBe(true);

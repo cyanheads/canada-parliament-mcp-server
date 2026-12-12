@@ -25,6 +25,7 @@ export interface BillSummary {
   /** `YYYY-MM-DD` day of that Ottawa clock; null when `royalAssentDate` is null or relayed. */
   royalAssentOttawaDate: string | null;
   session: string;
+  sessionOngoing: boolean | null;
   shortTitle: BilingualText;
   status: string | null;
   url: string;
@@ -103,6 +104,10 @@ export interface BillMilestones {
   senateSecondReadingOttawaDate: string | null;
   senateThirdReading: string | null;
   senateThirdReadingOttawaDate: string | null;
+}
+/** Cached list rows retain reading days for filtering even when the caller omits them. */
+export interface ListedBill extends BillSummary {
+  milestones: Pick<BillMilestones, Extract<keyof BillMilestones, `${string}OttawaDate`>>;
 }
 /** A message or amendment exchange between the chambers, from `BillStages.InterChamberMessages`. */
 export interface InterChamberMessage {
@@ -230,6 +235,8 @@ export interface BillTextSchedule {
 }
 /** A bill version's text as read from its official XML, verified against the request. */
 export interface BillTextDocument {
+  /** AmendedText depth per plain line by record offset. Null records need no markers. */
+  amendmentDepths: { body: (number[] | null)[]; schedules: (number[] | null)[] };
   billCode: string;
   body: BillTextSection[];
   headings: BillTextHeading[];

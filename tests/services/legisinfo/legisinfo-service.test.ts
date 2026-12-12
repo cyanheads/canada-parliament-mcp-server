@@ -167,6 +167,21 @@ describe('LegisinfoService network contract', () => {
     expect((await settle(service.resolveSession(undefined, budget))).data).toBe('45-1');
     expect(http.calls.map((c) => c.request.url)).toEqual([current]);
   });
+  it('isolates cached reading dates without fetching a dossier', async () => {
+    sessions();
+    http.route({
+      match: listing,
+      respond: Response.json([
+        { ...bill, PassedHouseThirdReadingDateTime: '2026-10-20T20:12:03.737-04:00' },
+      ]),
+    });
+    const first = await settle(service.listBills('45-1', budget));
+    first.data[0]!.milestones.houseThirdReadingOttawaDate = null;
+    const second = await service.listBills('45-1', budget);
+    expect(second.data[0]?.milestones.houseThirdReadingOttawaDate).toBe('2026-10-21');
+    expect(second.provenance[1]).toEqual({ ...first.provenance[1], cached: true });
+    expect(http.calls.map((c) => c.request.url)).toEqual([picker, listing]);
+  });
   it('lists a session whose rows include split-bill codes beside their base code', async () => {
     sessions();
     const rows = ['C-15', 'C-15A', 'C-15B'].map((NumberCode) => ({ ...bill, NumberCode }));
@@ -297,7 +312,8 @@ describe('LegisinfoService network contract', () => {
       });
       const publications = () => service.getBillPublicationIndex('45-1', 'C-901', budget);
       const full = () => service.getBill('45-1', 'C-901', budget);
-      await settle(publicationsFirst ? publications() : full());
+      if (publicationsFirst) await settle(publications());
+      else await settle(full());
       const narrow = await publications();
       narrow.data.bill.longTitle.en = 'mutated';
       const dossier = await full();
@@ -1442,6 +1458,38 @@ describe('LegisinfoService bill text', () => {
   });
 
   describe('cache', () => {
+    it('requires the current authorization even for cached predecessor text', async () => {
+      routeS2({ viewer: viewerPage('viewer-S-2-first-reading.html') });
+      const read = (billCode?: string) =>
+        service.getBillText(
+          '45-2',
+          'S-2',
+          S2,
+          'en',
+          budget,
+          billCode ? { session: '45-1', billCode } : null,
+        );
+      const first = await settle(read('S-2'));
+      expect(first.data.session).toBe('45-2');
+      expect((await read('S-2')).provenance.every((source) => source.cached)).toBe(true);
+      for (const code of [undefined, 'S-3']) {
+        at(Date.now());
+        expect(await failure(read(code))).toMatchObject(invalid);
+      }
+    });
+
+    it('rejects a redirect to the predecessor even if its XML identity is authorized', async () => {
+      routeS2();
+      expect(
+        await failure(
+          service.getBillText('45-2', 'S-2', S2, 'en', budget, {
+            session: '45-1',
+            billCode: 'S-2',
+          }),
+        ),
+      ).toMatchObject(invalid);
+      expect(urls()).toEqual([viewerUrl(S2)]);
+    });
     it('serves a repeat from the cache with original timestamps and a fresh copy each time', async () => {
       routeS2();
       const first = await settle(readS2());
@@ -1552,6 +1600,7 @@ const source = (url: string): Source => ({
 });
 /** A synthetic parsed text whose one section holds `text`. */
 const documentOf = (text: string): BillTextDocument => ({
+  amendmentDepths: { body: [null], schedules: [] },
   billCode: 'C-901',
   session: '45-1',
   language: 'en',
@@ -1649,6 +1698,16 @@ describe('BillTextCache', () => {
     store(cache, 'W', documentOf(`${latin(99_999)}—`));
     expect(textOf(cache, 'L')).toHaveLength(100_000);
     expect(cache.get('W')?.document).toBeNull();
+  });
+
+  it('charges amendment depths against the retained byte ceiling', () => {
+    const cache = new BillTextCache(100_000);
+    const doc = documentOf('x\n'.repeat(10_000).trim());
+    store(cache, 'plain', doc);
+    expect(textOf(cache, 'plain')).toHaveLength(19_999);
+    doc.amendmentDepths.body = [Array(10_000).fill(1)];
+    store(cache, 'marked', doc);
+    expect(cache.get('marked')?.document).toBeNull();
   });
 
   it('stores a copy its caller cannot change', () => {

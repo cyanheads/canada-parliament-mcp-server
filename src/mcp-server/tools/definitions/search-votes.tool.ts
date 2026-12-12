@@ -219,7 +219,7 @@ export const searchVotesTool = tool('canparl_search_votes', {
       if (limit.notice) notices.push(limit.notice);
       if (!page.total)
         notices.push(
-          'No divisions matched; broaden the dates or remove billCode, result, or subjectContains and retry canparl_search_votes.',
+          `No divisions matched; broaden the dates or remove billCode, result, ${documentType ? 'documentType, ' : ''}or subjectContains and retry canparl_search_votes.`,
         );
       if (input.offset > 0 && input.offset >= page.total)
         notices.push('Retry canparl_search_votes with offset 0 for the same session and filters.');

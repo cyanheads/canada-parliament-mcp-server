@@ -29,22 +29,21 @@ import { retainedBytes } from '@/domain/retained-bytes.js';
 import type { SessionInput, Source, SourceResult } from '@/domain/schemas.js';
 import { type BillTextRequest, exportLinkScanner, parseBillText } from './bill-text.js';
 import {
-  billIdentity,
   invalidResponse,
   parseBillDossier,
   parseBillPublicationIndex,
   parseBillRecords,
-  parseBillSummary,
   parseCurrentSession,
+  parseListedBill,
   parseSessions,
 } from './parsing.js';
 import type {
   BillDossier,
-  BillSummary,
   BillText,
   BillTextDocument,
   BillTextLanguage,
   LegisinfoSession,
+  ListedBill,
 } from './types.js';
 
 const ORIGIN = 'https://www.parl.ca';
@@ -381,7 +380,7 @@ export class LegisinfoService {
   }
 
   /** Retrieve and validate the entire known official session before local filtering. */
-  async listBills(session: string, request: RequestContext): Promise<SourceResult<BillSummary[]>> {
+  async listBills(session: string, request: RequestContext): Promise<SourceResult<ListedBill[]>> {
     const verified = await this.verifySession(session, request);
     const result = await this.load(
       `/legisinfo/en/bills/json?parlsession=${verified.data}`,
@@ -390,11 +389,10 @@ export class LegisinfoService {
         const rows = parseBillRecords(body);
         const identities = new Set<string>();
         return rows.map((row) => {
-          const identity = billIdentity(row);
-          if (identity.session !== verified.data || identities.has(identity.billCode))
-            invalidResponse();
-          identities.add(identity.billCode);
-          return parseBillSummary(row);
+          const bill = parseListedBill(row);
+          if (bill.session !== verified.data || identities.has(bill.billCode)) invalidResponse();
+          identities.add(bill.billCode);
+          return bill;
         });
       },
       request,
@@ -419,8 +417,15 @@ export class LegisinfoService {
   /** Read bill identity and publications even when another dossier section cannot be decoded. */
   async getBillPublicationIndex(session: string, billCode: string, request: RequestContext) {
     const { data, provenance } = await this.loadBill(session, billCode, request, true);
-    const { bill, publications } = data.dossier;
-    return { data: { bill, publications }, provenance };
+    const {
+      bill,
+      publications,
+      reinstatement: { from },
+    } = data.dossier;
+    const predecessor = from?.session
+      ? { session: from.session, billCode: from.billCode ?? bill.billCode }
+      : null;
+    return { data: { bill, publications, predecessor }, provenance };
   }
 
   private async loadBill(
@@ -451,7 +456,7 @@ export class LegisinfoService {
             throw error;
           return {
             kind: 'publications',
-            dossier: parseBillPublicationIndex(rows, verified.data, code),
+            dossier: parseBillPublicationIndex(rows, verified.data, code, verified.index),
           };
         }
       },
@@ -470,8 +475,9 @@ export class LegisinfoService {
    * that `publicationId` is one of the bill's publications. The DocumentViewer request is built
    * from the ID; its page is read only until its XML export link, which must be a same-origin
    * `/Content/Bills/…_E.xml` (`_F.xml` for French); the XML must be complete and name the
-   * requested language, bill, and session. Parsed texts are cached 15 minutes under a retained-byte
-   * ceiling, keyed by session, bill, publication, and language; a text larger than the ceiling is
+   * requested language and either the requested bill or its verified predecessor. Parsed texts are
+   * cached 15 minutes under a retained-byte ceiling, keyed by both authorized identities,
+   * publication, and language. A text larger than the ceiling is
    * served uncached, its XML location still cached. Throws NotFound `bill_text_unavailable` when
    * the version has no text export, `upstream_response_invalid` on an identity mismatch or an
    * unexpected page or redirect, and `upstream_blocked` on a 403.
@@ -482,15 +488,17 @@ export class LegisinfoService {
     publicationId: number,
     language: BillTextLanguage,
     request: RequestContext,
+    predecessor: BillTextRequest['predecessor'] = null,
   ): Promise<SourceResult<BillText>> {
     const expected = {
       session: sessionToken(session),
       billCode: billCodeToken(billCode),
       language,
+      predecessor,
     };
     request.throwIfAborted();
     const url = `${ORIGIN}/DocumentViewer/${language}/${publicationId}`;
-    const key = `${expected.session}/${expected.billCode}/${publicationId}/${language}`;
+    const key = `${expected.session}/${expected.billCode}/${publicationId}/${language}/${predecessor ? `${predecessor.session}/${predecessor.billCode}` : ''}`;
     const cached = this.billTexts.get(key);
     if (cached?.document)
       return {

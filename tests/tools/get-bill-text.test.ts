@@ -95,7 +95,7 @@ describe('canparl_get_bill_text production contract', () => {
   let http: ReturnType<typeof setup>;
   beforeEach(() => {
     http = setup();
-    sessions(http, ['45-1', '41-2', '37-1']);
+    sessions(http, ['45-1', '43-2', '43-1', '41-2', '41-1', '37-1']);
   });
   afterEach(() => teardown(http));
   const call = (input: Record<string, unknown>) =>
@@ -222,6 +222,185 @@ describe('canparl_get_bill_text production contract', () => {
     routeXml(`${ORIGIN}${C15_EXPORT}`, billTextFixture('C-15_1_E.xml'));
   }
 
+  it.each(['en', 'fr'])(
+    'reads reinstated C-212 in %s, including a publications-only dossier',
+    async (language) => {
+      const href = `/Content/Bills/432/Private/C-212/C-212_1/C-212_${language === 'en' ? 'E' : 'F'}.xml`;
+      const input = { session: '43-2', billCode: 'C-212', language, segment: 'body' };
+      let reads = 0;
+      http.route({
+        match: detail('C-212', '43-2'),
+        respond: () =>
+          Response.json([
+            rawBill('C-212', {
+              ParliamentNumber: 43,
+              SessionNumber: 2,
+              IsSessionOngoing: false,
+              Publications: [firstReading(10868407)],
+              DidReinstateFromPreviousSession: true,
+              ReinstatedFromBillNumberCode: 'C-212',
+              SimilarBills: reads++ === 0 ? [] : 'bad',
+            }),
+          ]),
+      });
+      routeViewer(
+        10868407,
+        language === 'en'
+          ? '/documentviewer/en/43-2/bill/C-212/first-reading'
+          : '/documentviewer/fr/43-2/projet-loi/C-212/premiere-lecture',
+        pageLinking(href),
+        language,
+      );
+      routeXml(
+        `${ORIGIN}${href}`,
+        `<Bill xml:lang="${language}"><Identification><BillNumber>C-212</BillNumber><Parliament><Number>43</Number><Session>1</Session></Parliament><BillHistory><Stages stage="first-reading-house"><Date><YYYY>2020</YYYY><MM>2</MM><DD>20</DD></Date></Stages></BillHistory></Identification><Body><Section><Label>1</Label></Section><Section><Label>2</Label></Section></Body></Bill>`,
+      );
+      for (const fallback of [false, true]) {
+        if (fallback) vi.advanceTimersByTime(900_001);
+        expect(check(await call(input))).toMatchObject({
+          bill: { session: '43-2', billCode: 'C-212', sessionOngoing: false },
+          publication: { id: 10868407, stage: 'first-reading-house', stageDate: '2020-02-20' },
+          body: [{ label: '1' }, { label: '2' }],
+        });
+      }
+      expect(reads).toBe(2);
+    },
+  );
+
+  it.each([
+    [{ DidReinstateFromPreviousSession: true }, 'C-212', 1, true],
+    [{ DidReinstateFromPreviousSession: true }, 'C-211', 1, false],
+    [{ ReinstatedFromBillNumberCode: 'C-211' }, 'C-211', 1, true],
+    [{ ReinstatedFromBillNumberCode: 'C-211' }, 'C-212', 1, false],
+    [{}, 'C-212', 1, false],
+    [
+      { DidReinstateFromPreviousSession: false, ReinstatedFromBillNumberCode: 'C-212' },
+      'C-212',
+      1,
+      false,
+    ],
+    [
+      { DidReinstateFromPreviousSession: false, ReinstatedFromBillNumberCode: 'C-212' },
+      'C-212',
+      2,
+      true,
+    ],
+  ] as const)(
+    'uses only the authorized identity for %j and XML %s in session %i',
+    async (fields, code, session, accepted) => {
+      const href = '/Content/Bills/432/Private/C-212/C-212_1/C-212_E.xml';
+      routeBill('C-212', [firstReading(10868407)], '43-2', fields);
+      routeViewer(10868407, '/documentviewer/en/43-2/bill/C-212/first-reading', pageLinking(href));
+      routeXml(
+        `${ORIGIN}${href}`,
+        syntheticXml(code, '')
+          .replace('<Number>45', '<Number>43')
+          .replace('<Session>1', `<Session>${session}`),
+      );
+      const result = await call({ session: '43-2', billCode: 'C-212' });
+      if (accepted)
+        expect(check(result).bill).toMatchObject({ billCode: 'C-212', session: '43-2' });
+      else {
+        expect(result.structuredContent).toMatchObject({
+          error: { data: { reason: 'upstream_response_invalid', retryable: false } },
+        });
+        expect(bodyText(result)).toContain('upstream_response_invalid');
+      }
+    },
+  );
+
+  it('reads both printed sessions of reinstated C-218 under its current dossier', async () => {
+    http.route({
+      match: detail('C-218', '43-2'),
+      respond: new Response(realDossier('43-2-c-218')),
+    });
+    for (const [publicationId, stage, session] of [
+      [10868458, 'first-reading', 1],
+      [11467496, 'royal-assent', 2],
+    ] as const) {
+      const href = `/Content/Bills/432/Private/C-218/C-218_${session === 1 ? 1 : 4}/C-218_E.xml`;
+      routeViewer(publicationId, `/documentviewer/en/43-2/bill/C-218/${stage}`, pageLinking(href));
+      routeXml(
+        `${ORIGIN}${href}`,
+        syntheticXml('C-218', '')
+          .replace('<Number>45', '<Number>43')
+          .replace('<Session>1', `<Session>${session}`),
+      );
+      expect(
+        check(await call({ session: '43-2', billCode: 'C-218', publicationId })),
+      ).toMatchObject({
+        bill: { session: '43-2', billCode: 'C-218' },
+        publication: { id: publicationId },
+      });
+    }
+  });
+
+  it('keeps a reinstated TOC-only C-201 unavailable', async () => {
+    http.route({
+      match: detail('C-201', '41-2'),
+      respond: new Response(realDossier('41-2-c-201')),
+    });
+    routeViewer(
+      6256676,
+      '/documentviewer/en/41-2/bill/C-201/first-reading',
+      pageLinking('/Content/Bills/412/Private/C-201/C-201_1/C-201-TOC-e.xml'),
+    );
+    assertError(
+      await call({ session: '41-2', billCode: 'C-201' }),
+      'bill_text_unavailable',
+      JsonRpcErrorCode.NotFound,
+      RECOVERY.unavailable,
+    );
+  });
+
+  it('marks cached sections at each depth, leaving literal signs, notes and plain searches intact', async () => {
+    const href = '/Content/Bills/451/Government/C-950/C-950_1/C-950_E.xml';
+    routeBill('C-950', [firstReading(950001)]);
+    routeViewer(950001, '/documentviewer/en/45-1/bill/C-950/first-reading', pageLinking(href));
+    const body =
+      '<Heading level="1"/><Section><Text>Before</Text></Section><Heading level="2"/><Section><Text>&gt; literal</Text><AmendedText><MarginalNote>Règlements</MarginalNote><Subsection><Label>(3)</Label><Text>Sous <Ins>réserve</Ins></Text></Subsection><AmendedText><MarginalNote>Permitted infrastructure entities</MarginalNote><Paragraph><Label>(i)</Label></Paragraph><ExplanatoryNote><Text>Aside</Text></ExplanatoryNote></AmendedText><Text>After</Text></AmendedText><Text>End</Text></Section>';
+    const schedules =
+      '<Schedule/><Schedule><AmendedText><Schedule><row><entry>Column 1</entry><entry><Text>Column 2</Text><ExplanatoryNote><Text>Note</Text></ExplanatoryNote></entry></row></Schedule></AmendedText></Schedule>';
+    routeXml(
+      `${ORIGIN}${href}`,
+      syntheticXml('C-950', body).replace('</Bill>', `${schedules}</Bill>`),
+    );
+    const input = { session: '45-1', billCode: 'C-950' };
+    const marked = { ...input, markAmendedText: true };
+    const plain = check(await call(input));
+    expect(plain.body?.[1]?.text).toBe(
+      '> literal\nRèglements\n(3) Sous réserve\nPermitted infrastructure entities\n(i)\nAfter\nEnd',
+    );
+    const reads = urls();
+    const whole = check(await call(marked));
+    const expected =
+      '> literal\n> Règlements\n> (3) Sous réserve\n> > Permitted infrastructure entities\n> > (i)\n> After\nEnd';
+    expect(whole.body?.[1]).toMatchObject({ text: expected, explanatoryNotes: 'Aside' });
+    expect(whole.headings?.map((h) => h.characters)).toEqual([
+      6 + expected.length,
+      expected.length,
+    ]);
+    expect(whole.schedules?.[1]).toMatchObject({
+      text: '> Column 1 | Column 2',
+      explanatoryNotes: 'Note',
+    });
+    expect(check(await call({ ...marked, segment: 'headings' })).headings).toEqual(whole.headings);
+    expect(check(await call({ ...marked, segment: 'schedules', offset: 1 })).schedules).toEqual(
+      whole.schedules?.slice(1),
+    );
+    const match = { ...marked, segment: 'body', contains: 'Règlements (3) Sous réserve' };
+    expect(check(await call(match)).body).toEqual(whole.body?.slice(1));
+    expect(check(await call({ ...match, markAmendedText: 'true' })).body).toEqual(
+      whole.body?.slice(1),
+    );
+    expect(check(await call({ ...match, contains: '> Règlements' })).totalCount).toBe(0);
+    expect(check(await call({ ...match, contains: '> literal' })).totalCount).toBe(1);
+    expect(check(await call({ ...match, offset: 1 })).body).toEqual([]);
+    expect(check(await call({ ...input, markAmendedText: false })).body).toEqual(plain.body);
+    expect(check(await call(input)).schedules).toEqual(plain.schedules);
+    expect(urls()).toEqual(reads);
+  });
+
   it('reads the default Royal Assent publication even when unrelated dossier sections change shape', async () => {
     routeC202({
       BibliographicNotices: [{ Title: 'Fixture', LanguageId: '3' }],
@@ -240,6 +419,7 @@ describe('canparl_get_bill_text production contract', () => {
       'provenance',
     ]);
     expect(text.bill).toMatchObject({ session: '45-1', billCode: 'C-202' });
+    expect(text.bill.sessionOngoing).toBe(true);
     expect(text.publication).toEqual({
       id: 13577949,
       typeId: 80704,
@@ -449,6 +629,7 @@ describe('canparl_get_bill_text production contract', () => {
       'provenance',
     ]);
     expect(outline.kind).toBe('outline');
+    expect(outline.bill.sessionOngoing).toBeNull();
     expect(outline.segments).toEqual([
       { name: 'introduction', count: null },
       { name: 'headings', count: 196 },
@@ -808,6 +989,27 @@ describe('canparl_get_bill_text production contract', () => {
     ).toMatchObject({ segment: 'headings', total: 1 });
   });
 
+  it('measures the marked rendering for the outline and keeps an oversized section whole', async () => {
+    const href = '/Content/Bills/451/Government/C-950/C-950_1/C-950_E.xml';
+    routeBill('C-950', [firstReading(950001)]);
+    routeViewer(950001, '/documentviewer/en/45-1/bill/C-950/first-reading', pageLinking(href));
+    const xml = syntheticXml(
+      'C-950',
+      `<Heading level="1"/><Section><AmendedText>${'<Text>x</Text>'.repeat(1500)}</AmendedText></Section>`,
+    );
+    routeXml(`${ORIGIN}${href}`, xml);
+    const input = { session: '45-1', billCode: 'C-950' };
+    expect(check(await call(input)).kind).toBeUndefined();
+    const marked = { ...input, markAmendedText: true };
+    expect(check(await call(marked))).toMatchObject({
+      kind: 'outline',
+      headings: [{ characters: 5999 }],
+    });
+    const page = check(await call({ ...marked, segment: 'body', limit: 500 }));
+    expect(page.pagination?.limit).toBe(100);
+    expect(page.body?.[0]?.text).toBe('> x\n'.repeat(1500).trim());
+  });
+
   it('returns the whole text at or below 24000 serialized bytes and the outline above it', async () => {
     let probes = 0;
     /** The unselected response for a one-section bill whose text is `padding` characters. */
@@ -933,6 +1135,7 @@ describe('canparl_get_bill_text production contract', () => {
     ['publicationId', { publicationId: 0 }],
     ['publicationId', { publicationId: 1.5 }],
     ['language', { language: 'de' }],
+    ['markAmendedText', { markAmendedText: 'sometimes' }],
   ])('rejects invalid %s %j through the schema before any request', async (field, args) => {
     const result = await call({ session: '45-1', billCode: 'C-15', ...args });
     expect(result.isError).toBe(true);
