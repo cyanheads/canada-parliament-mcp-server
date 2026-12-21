@@ -2,6 +2,10 @@
 
 All notable changes to this project. Each entry links to its full per-version file in [changelog/](changelog/).
 
+## [0.4.3](changelog/0.4.x/0.4.3.md) — 2026-12-20
+
+See who gave the designated sponsor and response speeches at each House and Senate bill stage.
+
 ## [0.4.2](changelog/0.4.x/0.4.2.md) — 2026-12-12
 
 Find bills by reading or royal assent date and see whether their parliamentary session has ended.
