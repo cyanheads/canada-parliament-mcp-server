@@ -266,6 +266,15 @@ export const searchSpeechesTool = tool('canparl_search_speeches', {
       retryable: false,
       thrownBy: 'service',
     },
+    {
+      reason: 'empty_text_filter',
+      code: JsonRpcErrorCode.ValidationError,
+      severity: 'notice',
+      when: 'contains is nonblank but has no searchable text after removing accents.',
+      recovery: 'Provide searchable text in the named field or omit that filter.',
+      retryable: false,
+      thrownBy: 'service',
+    },
   ],
   async handler(input, ctx) {
     const request = createRequestContext(ctx);
@@ -302,6 +311,7 @@ export const searchSpeechesTool = tool('canparl_search_speeches', {
       }
       if (!politician && !billDebated && !mentionedBill && !dateFrom && !dateTo)
         throw ctx.fail('speech_scope_required');
+      const contentMatches = input.contains ? textMatcher('contains', input.contains) : null;
       const service = getOpenParliamentService();
       const provenance: Source[] = [];
       let politicianName: string | null = null;
@@ -410,7 +420,6 @@ export const searchSpeechesTool = tool('canparl_search_speeches', {
         language,
         offset: input.offset,
       };
-      const contentMatches = input.contains ? textMatcher(input.contains) : null;
       const accepted: Selected[] = [];
       let scanned = 0;
       let excluded = 0;

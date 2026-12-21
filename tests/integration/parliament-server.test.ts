@@ -424,6 +424,12 @@ describe.each([
       },
     });
     expect(text(missing)).toContain('Call canparl_search_bills in the same session');
+    const unusable = await call('canparl_search_bills', { query: '\u0301' });
+    expect(unusable.structuredContent).toMatchObject({
+      error: { data: { field: 'titleContains', reason: 'empty_text_filter' } },
+    });
+    expect(text(unusable)).toContain('titleContains:');
+    expect(text(unusable)).toContain('Recovery: Provide searchable text');
     const invalid = await call('canparl_search_bills', { limit: 0 });
     expect(invalid.isError).toBe(true);
     expect(invalid.structuredContent).toMatchObject({ error: { code: -32602 } });

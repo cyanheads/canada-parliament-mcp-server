@@ -111,7 +111,9 @@ export type BilingualText = z.infer<typeof BilingualTextSchema>;
 export const COUNT_CEILING = 10_000;
 /** Per-call row cap of the shared list limit. */
 export const LIST_CAP = 100;
-/** Shared list page size, clamped to {@link LIST_CAP} by each handler. */
+/** OpenParliament's sparse historical politician index fits 500 names in one request. */
+export const HISTORICAL_MEMBER_CAP = 500;
+/** Each handler clamps the requested size to its source's page limit. */
 export const LimitSchema = z
   .number()
   .int()
@@ -146,12 +148,7 @@ export const PaginationSchema = z
 export type Pagination = z.infer<typeof PaginationSchema>;
 /** JSON values retained losslessly from variable official records. */
 export type JsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | JsonValue[]
-  | { [key: string]: JsonValue };
+  string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 /** Variable official JSON object. */
 export type JsonRecord = { [key: string]: JsonValue };
 /** Recursively serializable JSON values. */

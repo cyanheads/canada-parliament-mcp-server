@@ -225,9 +225,29 @@ describe('OpenParliamentService network contracts', () => {
       }
     },
   );
+  it('requests a 500-row historical page with an unchanged offset and surname', async () => {
+    http.route({
+      match: `${origin}/politicians/?limit=500&offset=500&include=all&family_name=Member`,
+      respond: Response.json(page([actor], 500, 500)),
+    });
+    const result = await settle(
+      service.listPoliticians(
+        { include: 'all', limit: 500, offset: 500, familyName: 'Member' },
+        budget,
+      ),
+    );
+    expect(result).toMatchObject({ objects: [{ slug: 'synthetic-member' }], nextOffset: null });
+    expect(http.calls).toHaveLength(1);
+  });
   it('rejects malformed request boundaries without making requests', () => {
     expect(() =>
-      service.listPoliticians({ include: 'all', limit: 101, offset: 0 }, budget),
+      service.listPoliticians({ include: 'all', limit: 501, offset: 0 }, budget),
+    ).toThrow();
+    expect(() =>
+      service.listPoliticians({ include: 'current', limit: 101, offset: 0 }, budget),
+    ).toThrow();
+    expect(() =>
+      service.listBills({ sponsor: 'synthetic-member', limit: 101, offset: 0 }, budget),
     ).toThrow();
     expect(() =>
       service.listBills({ sponsor: '../secret', limit: 2, offset: 0 }, budget),

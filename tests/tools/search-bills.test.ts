@@ -64,6 +64,15 @@ describe('canparl_search_bills production contract', () => {
   const feed = (data = rows) => http.route({ match: listing(), respond: Response.json(data) });
   const call = (input: Record<string, unknown> = {}) =>
     settle(runToolContract(searchBillsTool, input));
+  it.each(['titleContains', 'query'])('rejects mark-only %s before I/O', async (key) => {
+    const rejected = '\u0301 \u0301';
+    const result = await call({ [key]: rejected });
+    expect(http.calls).toHaveLength(0);
+    assertFilterRejection(result, { field: 'titleContains', rejected, shape: 'searchable text' });
+    expect(result.structuredContent).toMatchObject({
+      error: { data: { reason: 'empty_text_filter', retryable: false } },
+    });
+  });
   const sponsor = (pages: string[][], continuation = false, introduced?: string) => {
     http.route({
       match: profile,

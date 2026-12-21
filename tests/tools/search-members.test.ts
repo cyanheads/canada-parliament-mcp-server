@@ -38,6 +38,20 @@ describe('canparl_search_members production contract', () => {
   afterEach(() => teardown(http));
   const call = (input: Record<string, unknown> = {}) =>
     settle(runToolContract(searchMembersTool, input));
+  it.each(['name', 'riding'])('rejects an unsearchable %s before any request', async (key) => {
+    const rejected = '\u0301 \u0301';
+    const result = await call({ [key]: rejected });
+    expect(http.calls).toHaveLength(0);
+    assertFilterRejection(result, { field: key, rejected, shape: 'searchable text' });
+    expect(result.structuredContent).toMatchObject({
+      error: { data: { reason: 'empty_text_filter', retryable: false } },
+    });
+  });
+  it('omits blank name and riding on the official roster', async () => {
+    roster();
+    const data = parity(await call({ name: ' ', riding: '\t' }), searchMembersTool);
+    expect(data).toMatchObject({ total: 3, appliedFilters: { name: null, riding: null } });
+  });
   const roster = () =>
     http.route({
       match: rosterUrl,
@@ -67,11 +81,12 @@ describe('canparl_search_members production contract', () => {
     'returns every whole current/historical mode %j row with %i-character names in one page',
     async (includeFormer, size) => {
       const name = 'é'.repeat(size);
+      const cap = includeFormer ? 500 : 100;
       if (includeFormer)
         page(
           http,
           '/politicians/',
-          { limit: 100, offset: 0, include: 'all' },
+          { limit: 500, offset: 0, include: 'all' },
           Array.from({ length: 8 }, (_, i) => ({ name, url: `/politicians/member-${i + 1}/` })),
         );
       else
@@ -98,10 +113,10 @@ describe('canparl_search_members production contract', () => {
       expect(result.structuredContent).toMatchObject({
         total: includeFormer ? null : 8,
         shown: 8,
-        cap: 100,
+        cap,
         truncated: false,
-        pagination: { offset: 0, limit: 100, nextOffset: null, hasMore: false },
-        notice: 'limit 10000 exceeds the per-call maximum of 100; returned up to 100.',
+        pagination: { offset: 0, limit: cap, nextOffset: null, hasMore: false },
+        notice: `limit 10000 exceeds the per-call maximum of ${cap}; returned up to ${cap}.`,
       });
       for (const row of data.members)
         expect(row.name).toBe(includeFormer ? name : `${name} Repeated`);
@@ -339,15 +354,15 @@ describe('canparl_search_members production contract', () => {
     expect(sizes).toEqual([100, 50]);
     expect(ids).toEqual(Array.from({ length: 150 }, (_, i) => String(i + 1)));
   });
-  it.each([150, 10_000])(
-    'requests a historical page of 100 for limit %i and discloses the clamp',
+  it.each([501, 10_000])(
+    'requests a historical page of 500 for limit %i and discloses the clamp',
     async (limit) => {
       const url = page(
         http,
         '/politicians/',
-        { limit: 100, offset: 0, include: 'all', family_name: 'Example' },
+        { limit: 500, offset: 0, include: 'all', family_name: 'Example' },
         [{ name: 'River Example', url: '/politicians/river-example/' }],
-        100,
+        500,
       );
       const data = parity(
         await call({ includeFormer: true, name: 'Example', limit }),
@@ -357,13 +372,56 @@ describe('canparl_search_members production contract', () => {
       expect(data).toMatchObject({
         total: null,
         shown: 1,
-        cap: 100,
+        cap: 500,
         truncated: true,
-        pagination: { offset: 0, limit: 100, nextOffset: 100, hasMore: true },
-        notice: `limit ${limit} exceeds the per-call maximum of 100; returned up to 100.`,
+        pagination: { offset: 0, limit: 500, nextOffset: 500, hasMore: true },
+        notice: `limit ${limit} exceeds the per-call maximum of 500; returned up to 500.`,
       });
     },
   );
+  it('walks two full historical pages, a short last page and a past-end request', async () => {
+    const slugs: string[] = [];
+    for (const [offset, count, nextOffset] of [
+      [0, 500, 500],
+      [500, 500, 1000],
+      [1000, 3, null],
+      [1500, 0, null],
+    ] as const) {
+      page(
+        http,
+        '/politicians/',
+        { limit: 500, offset, include: 'all' },
+        Array.from({ length: count }, (_, i) => ({
+          name: `Index Member ${offset + i}`,
+          url: `/politicians/index-${offset + i}/`,
+        })),
+        nextOffset,
+      );
+      const data = parity(
+        await call({ includeFormer: true, limit: 500, offset }),
+        searchMembersTool,
+      );
+      expect(data).toMatchObject({
+        total: null,
+        cap: 500,
+        shown: count,
+        pagination: { offset, limit: 500, nextOffset, hasMore: nextOffset !== null },
+      });
+      if (count) expect(data).not.toHaveProperty('notice');
+      else expect(data.notice).toContain('offset 0');
+      for (const row of data.members as { slug: string }[]) slugs.push(row.slug);
+    }
+    expect(slugs).toEqual(Array.from({ length: 1003 }, (_, i) => `index-${i}`));
+    expect(http.calls).toHaveLength(4);
+  });
+  it('passes an intermediate historical page size through without clamping', async () => {
+    page(http, '/politicians/', { limit: 150, offset: 0, include: 'all' }, [
+      { name: 'River Example', url: '/politicians/river-example/' },
+    ]);
+    const data = parity(await call({ includeFormer: true, limit: 150 }), searchMembersTool);
+    expect(data).toMatchObject({ cap: 150, pagination: { limit: 150 } });
+    expect(data).not.toHaveProperty('notice');
+  });
   it('does not infer historical continuation from a full page', async () => {
     page(http, '/politicians/', { limit: 1, offset: 0, include: 'all' }, [
       { name: 'River Example', url: '/politicians/river-example/' },
@@ -532,6 +590,7 @@ describe('canparl_search_members production contract', () => {
     },
   );
   it.each([
+    [cp(0x0301), 'family_name', cp(0x0301), 'surname'],
     [`d${cp(0x02bc)}Entremont`, 'family_name', "d'Entremont", 'surname'],
     [`Fancy${cp(0x2011)}Landry`, 'family_name', 'Fancy-Landry', 'surname'],
     [`Chre${cp(0x0301)}tien`, 'family_name', `Chr${cp(0xe9)}tien`, 'surname'],

@@ -334,7 +334,16 @@ describe('declared failure log level', () => {
       code: JsonRpcErrorCode.ValidationError,
       severity: 'notice',
     });
-    expect(entries.filter((entry) => entry.severity === 'notice')).toHaveLength(28);
+    expect(
+      entries.filter((entry) => entry.reason === 'empty_text_filter').map((entry) => entry.tool),
+    ).toEqual([
+      'canparl_get_bill_text',
+      'canparl_search_bills',
+      'canparl_search_members',
+      'canparl_search_speeches',
+      'canparl_search_votes',
+    ]);
+    expect(entries.filter((entry) => entry.severity === 'notice')).toHaveLength(33);
     expect(entries.filter((entry) => entry.severity === undefined)).toHaveLength(15);
   });
 });

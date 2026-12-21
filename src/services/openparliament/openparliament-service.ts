@@ -15,7 +15,12 @@ import {
 } from '@/domain/normalization.js';
 import type { RequestContext } from '@/domain/request-context.js';
 import { retainedBytes } from '@/domain/retained-bytes.js';
-import type { Source, SourceResult } from '@/domain/schemas.js';
+import {
+  HISTORICAL_MEMBER_CAP,
+  LIST_CAP,
+  type Source,
+  type SourceResult,
+} from '@/domain/schemas.js';
 import {
   API_ORIGIN,
   malformed,
@@ -115,16 +120,16 @@ function pacer() {
   sharedPacer ??= makePacer();
   return sharedPacer;
 }
-function pageParams(input: PageInput): Record<string, string> {
+function pageParams(input: PageInput, cap = LIST_CAP): Record<string, string> {
   if (
     !Number.isSafeInteger(input.limit) ||
     input.limit < 1 ||
-    input.limit > 100 ||
+    input.limit > cap ||
     !Number.isSafeInteger(input.offset) ||
     input.offset < 0
   )
     throw validationError(
-      'OpenParliament page requires limit 1–100 and a nonnegative integer offset.',
+      `OpenParliament page requires limit 1–${cap} and a nonnegative integer offset.`,
     );
   return { limit: String(input.limit), offset: String(input.offset) };
 }
@@ -263,7 +268,8 @@ export class OpenParliamentService {
     input: PoliticianInput,
     request: RequestContext,
   ): Promise<SourcePage<Politician>> {
-    const params: Record<string, string> = { ...pageParams(input), include: input.include };
+    const cap = input.include === 'all' ? HISTORICAL_MEMBER_CAP : LIST_CAP;
+    const params: Record<string, string> = { ...pageParams(input, cap), include: input.include };
     if (input.name?.trim()) params.name = input.name.trim();
     if (input.familyName?.trim()) params.family_name = input.familyName.trim();
     return this.page(requestUrl('/politicians/', params), parsePolitician, request);

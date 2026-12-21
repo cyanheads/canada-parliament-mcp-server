@@ -21,7 +21,7 @@ import type {
   Vote,
 } from './types.js';
 
-/** Fixed request origin; returned public links use the public website. */
+/** Membership records resolve only on the API host. Other citations use the public site. */
 export const API_ORIGIN = 'https://api.openparliament.ca';
 const PUBLIC_ORIGIN = 'https://openparliament.ca';
 const POLITICIAN_PATH = /^\/politicians\/[a-z0-9]+(?:-[a-z0-9]+)*\/$/;
@@ -128,6 +128,9 @@ export function politicianPath(value: unknown): string {
 /** Canonical historical membership path. */
 export function membershipPath(value: unknown): string {
   return sourcePath(value, MEMBERSHIP_PATH, 'membership');
+}
+function optionalMembershipUrl(value: unknown): string | null {
+  return value == null ? null : `${API_ORIGIN}${membershipPath(value)}`;
 }
 function optionalPath(value: unknown, pattern: RegExp): string | null {
   return value == null ? null : `${PUBLIC_ORIGIN}${sourcePath(value, pattern)}`;
@@ -237,7 +240,7 @@ export function parsePolitician(value: unknown): Politician {
 export function parseMembership(value: unknown): Membership {
   const raw = record(value);
   return {
-    url: `${PUBLIC_ORIGIN}${membershipPath(raw.url)}`,
+    url: `${API_ORIGIN}${membershipPath(raw.url)}`,
     party: {
       name: english(nested(raw.party, 'name')),
       shortName: english(nested(raw.party, 'short_name')),
@@ -324,7 +327,7 @@ export function parseBallot(value: unknown): Ballot {
     ballot: ballot as BallotValue,
     voteUrl: `${PUBLIC_ORIGIN}${sourcePath(raw.vote_url, VOTE_PATH)}`,
     politicianUrl: `${PUBLIC_ORIGIN}${politicianPath(raw.politician_url)}`,
-    membershipUrl: optionalPath(raw.politician_membership_url, MEMBERSHIP_PATH),
+    membershipUrl: optionalMembershipUrl(raw.politician_membership_url),
   };
 }
 /** Vote identity must agree with its source path. */
@@ -384,7 +387,7 @@ function materializeSpeech(raw: RecordValue, time: string): Speech {
     id: filled(text(raw.source_id)) ?? path,
     speaker: speechText(raw.attribution),
     politician: actor?.split('/')[2] ?? null,
-    membershipUrl: optionalPath(raw.politician_membership_url, MEMBERSHIP_PATH),
+    membershipUrl: optionalMembershipUrl(raw.politician_membership_url),
     time,
     h1: speechText(raw.h1),
     h2: speechText(raw.h2),

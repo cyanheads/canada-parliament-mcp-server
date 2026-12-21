@@ -31,6 +31,15 @@ describe('canparl_search_votes production contract', () => {
   afterEach(() => teardown(http));
   const call = (input: Record<string, unknown> = {}) =>
     settle(runToolContract(searchVotesTool, input));
+  it.each(['subjectContains', 'query'])('rejects mark-only %s before I/O', async (key) => {
+    const rejected = '\u0301 \u0301';
+    const result = await call({ [key]: rejected });
+    expect(http.calls).toHaveLength(0);
+    assertFilterRejection(result, { field: 'subjectContains', rejected, shape: 'searchable text' });
+    expect(result.structuredContent).toMatchObject({
+      error: { data: { reason: 'empty_text_filter', retryable: false } },
+    });
+  });
   const rows = [
     rawVote(2),
     rawVote(10),

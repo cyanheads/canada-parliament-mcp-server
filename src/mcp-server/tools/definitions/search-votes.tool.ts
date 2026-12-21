@@ -153,6 +153,15 @@ export const searchVotesTool = tool('canparl_search_votes', {
       retryable: false,
       thrownBy: 'service',
     },
+    {
+      reason: 'empty_text_filter',
+      code: JsonRpcErrorCode.ValidationError,
+      severity: 'notice',
+      when: 'subjectContains is nonblank but has no searchable text after removing accents.',
+      recovery: 'Provide searchable text in the named field or omit that filter.',
+      retryable: false,
+      thrownBy: 'service',
+    },
   ],
   async handler(input, ctx) {
     const request = createRequestContext(ctx);
@@ -173,6 +182,9 @@ export const searchVotesTool = tool('canparl_search_votes', {
       } catch (error) {
         throw ctx.fail('invalid_date_range', ...filterFailure(error));
       }
+      const subjectMatches = input.subjectContains
+        ? textMatcher('subjectContains', input.subjectContains)
+        : null;
       const resolved = await getLegisinfoService().resolveSession(requested, request);
       const session = resolved.data;
       const provenance = [...resolved.provenance];
@@ -202,7 +214,6 @@ export const searchVotesTool = tool('canparl_search_votes', {
       } catch (error) {
         throw ctx.fail('invalid_vote_filter', ...filterFailure(error));
       }
-      const subjectMatches = input.subjectContains ? textMatcher(input.subjectContains) : null;
       const filtered = result.data
         .filter(
           (row) =>

@@ -295,7 +295,7 @@ describe('canparl_get_member production contract', () => {
           label: 'Historical\nlabel',
         },
         {
-          url: 'https://openparliament.ca/politicians/memberships/12/',
+          url: 'https://api.openparliament.ca/politicians/memberships/12/',
           party: { name: 'Later party', shortName: 'Later' },
           riding: 'Later riding',
           province: 'Ontario',

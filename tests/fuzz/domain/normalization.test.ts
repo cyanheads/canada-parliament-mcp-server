@@ -71,11 +71,19 @@ describe.each(slices)('identifier separators, slice %i', (slice) => {
 });
 
 describe('accent-, dash-, quote-, and whitespace-insensitive substring filters', () => {
+  it('rejects every Unicode mark category alone or around whitespace', () => {
+    for (const mark of ['\u0301', '\u093e', '\u20dd', '\u{e0100}']) {
+      for (const query of [mark, `${mark}\u00a0\t${mark}`])
+        expect(() => textMatcher('name', query)).toThrow('name: Expected searchable text');
+      expect(textMatcher('name', `${mark}!`)('!')).toBe(true);
+    }
+  });
+
   /** The comparison every local text filter made before the fold: NFC and en-CA lowercase. */
   const queries = ['Σ', 'σ', 'ς'].map((query) => ({
     query,
     plain: normalizeText(query),
-    matches: textMatcher(query),
+    matches: textMatcher('contains', query),
   }));
 
   it.each(slices)(

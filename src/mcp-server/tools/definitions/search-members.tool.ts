@@ -20,6 +20,7 @@ import {
 import { extendVocabulary, OFFICIAL_PARTY_ALIASES, PARTIES } from '@/domain/reference-catalog.js';
 import { createRequestContext } from '@/domain/request-context.js';
 import {
+  HISTORICAL_MEMBER_CAP,
   LIST_CAP,
   LimitSchema,
   OffsetSchema,
@@ -212,7 +213,7 @@ export const searchMembersTool = tool('canparl_search_members', {
       'Complete Canadian postal code such as K1A 0A6, any case, with or without one space or dash: keeps the sitting MPs whose ridings contain it, every one when it spans ridings. Current roster only, not with includeFormer or parliament.',
     ),
     limit: LimitSchema.describe(
-      'Maximum rows, default 25, effective cap 100; values through 10000 are accepted and clamp with a notice.',
+      `Maximum rows, default 25. Official rosters allow ${LIST_CAP} per page and includeFormer allows ${HISTORICAL_MEMBER_CAP}. Larger values through 10000 clamp to the applicable cap with a notice.`,
     ),
     offset: OffsetSchema,
   }),
@@ -264,6 +265,15 @@ export const searchMembersTool = tool('canparl_search_members', {
       retryable: true,
       thrownBy: 'service',
     },
+    {
+      reason: 'empty_text_filter',
+      code: JsonRpcErrorCode.ValidationError,
+      severity: 'notice',
+      when: 'Official roster name or riding is nonblank but has no searchable text after removing accents.',
+      recovery: 'Provide searchable text in the named field or omit that filter.',
+      retryable: false,
+      thrownBy: 'service',
+    },
   ],
   async handler(input, ctx) {
     const request = createRequestContext(ctx);
@@ -285,7 +295,11 @@ export const searchMembersTool = tool('canparl_search_members', {
       } catch (error) {
         throw ctx.fail('invalid_member_filter', ...filterFailure(error));
       }
-      const limit = clampCount('limit', input.limit, LIST_CAP);
+      const limit = clampCount(
+        'limit',
+        input.limit,
+        input.includeFormer ? HISTORICAL_MEMBER_CAP : LIST_CAP,
+      );
       const notices: string[] = limit.notice ? [limit.notice] : [];
       if (input.includeFormer) {
         // The source's filters are exact; send the name in its recorded form, echo it as typed.
@@ -356,6 +370,8 @@ export const searchMembersTool = tool('canparl_search_members', {
           provenance: page.provenance,
         };
       }
+      const nameMatches = input.name ? textMatcher('name', input.name) : null;
+      const ridingMatches = input.riding ? textMatcher('riding', input.riding) : null;
       const house = getOurCommonsService();
       const postalCode =
         input.postalCode === undefined ? undefined : normalizePostalCode(input.postalCode);
@@ -396,8 +412,6 @@ export const searchMembersTool = tool('canparl_search_members', {
       const candidates = postalIds
         ? roster.data.filter((row) => postalIds.has(row.personId))
         : roster.data;
-      const nameMatches = input.name ? textMatcher(input.name) : null;
-      const ridingMatches = input.riding ? textMatcher(input.riding) : null;
       const rows = candidates
         .filter(
           (row) =>

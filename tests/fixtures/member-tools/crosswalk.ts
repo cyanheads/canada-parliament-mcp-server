@@ -46,10 +46,7 @@ export const realCurrentList = (): { objects: Record<string, unknown>[]; paginat
 export const realCrosswalkRoster = (): string => read('roster.xml');
 /** Captured slugs of the four MPs' OpenParliament profiles. */
 export type CapturedSlug =
-  | 'michelle-rempel'
-  | 'amanpreet-gill'
-  | 'jessica-fancy-landry'
-  | 'viviane-lapointe';
+  'michelle-rempel' | 'amanpreet-gill' | 'jessica-fancy-landry' | 'viviane-lapointe';
 /**
  * Captured OpenParliament `/politicians/<slug>/` body (2026-12-07), verbatim except `voice` and
  * `other_info.constituency_offices`, which the profile parser never reads. Each lists its MP's

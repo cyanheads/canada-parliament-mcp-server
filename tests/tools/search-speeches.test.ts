@@ -63,6 +63,15 @@ describe('canparl_search_speeches production contract', () => {
   afterEach(() => teardown(http));
   const call = (input: Record<string, unknown> = {}) =>
     settle(runToolContract(searchSpeechesTool, input));
+  it('rejects an unsearchable contains before any request', async () => {
+    const rejected = '\u0301 \u0301';
+    const result = await call({ politician: 'tom-kmiec', contains: rejected });
+    expect(http.calls).toHaveLength(0);
+    assertFilterRejection(result, { field: 'contains', rejected, shape: 'searchable text' });
+    expect(result.structuredContent).toMatchObject({
+      error: { data: { reason: 'empty_text_filter', retryable: false } },
+    });
+  });
   const success = async (input: Record<string, unknown> = {}) =>
     parity(await call({ dateFrom: '2026-10-19', ...input }), searchSpeechesTool);
   const fail = async (input: Record<string, unknown>, reason: string) =>
@@ -573,7 +582,7 @@ describe('canparl_search_speeches production contract', () => {
   const sgroIdentity = {
     id: '13107100',
     politician: 'judy-sgro',
-    membershipUrl: 'https://openparliament.ca/politicians/memberships/4375/',
+    membershipUrl: 'https://api.openparliament.ca/politicians/memberships/4375/',
     party: 'Liberal Party of Canada',
     riding: 'Humber River—Black Creek',
     time: '2025-06-19 14:05:00',
@@ -713,7 +722,7 @@ describe('canparl_search_speeches production contract', () => {
         {
           id: '/debates/1994/2/9/ronald-j-duhamel-5/',
           politician: '4255',
-          membershipUrl: 'https://openparliament.ca/politicians/memberships/3114/',
+          membershipUrl: 'https://api.openparliament.ca/politicians/memberships/3114/',
           party: null,
           riding: null,
           time: '1994-02-09 19:45:00',
@@ -746,7 +755,7 @@ describe('canparl_search_speeches production contract', () => {
         id: '8611105',
         speaker: 'M. Mark Strahl',
         politician: 'mark-strahl',
-        membershipUrl: 'https://openparliament.ca/politicians/memberships/4101/',
+        membershipUrl: 'https://api.openparliament.ca/politicians/memberships/4101/',
         party: null,
         riding: null,
         time: '2015-03-11 19:40:00',
@@ -963,7 +972,7 @@ describe('canparl_search_speeches production contract', () => {
       pages(http, [speech(1, { politician_membership_url: member })], { time__gte: '2026-10-19' });
       http.route({ match: `${api}${member}`, respond: new Response('unavailable', { status }) });
       expect(await success()).toMatchObject({
-        speeches: [{ party: null, riding: null }],
+        speeches: [{ membershipUrl: `${api}${member}`, party: null, riding: null }],
         notice: expect.stringContaining('SourceUnavailable'),
       });
     },

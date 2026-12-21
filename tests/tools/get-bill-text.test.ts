@@ -6,6 +6,7 @@
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { textMatcher } from '@/domain/normalization.js';
 import {
   getBillTextTool,
   sectionsContaining,
@@ -34,7 +35,7 @@ import {
   wireBytes,
 } from '../fixtures/bill-tools/harness.js';
 import { expectLinearCpu } from '../fixtures/cpu-timing.js';
-import { assertArgumentRejection } from '../fixtures/filter-rejection.js';
+import { assertArgumentRejection, assertFilterRejection } from '../fixtures/filter-rejection.js';
 
 const ORIGIN = 'https://www.parl.ca';
 const viewer = (id: number, language = 'en') => `${ORIGIN}/DocumentViewer/${language}/${id}`;
@@ -101,6 +102,15 @@ describe('canparl_get_bill_text production contract', () => {
   const call = (input: Record<string, unknown>) =>
     // Deliberately permit malformed fixtures to reach the production input validator.
     settle(runToolContract(getBillTextTool, input as { billCode: string; session?: unknown }));
+  it('rejects an unsearchable contains before any request', async () => {
+    const rejected = '\u0301 \u0301';
+    const result = await call({ billCode: 'C-12', segment: 'body', contains: rejected });
+    expect(http.calls).toHaveLength(0);
+    assertFilterRejection(result, { field: 'contains', rejected, shape: 'searchable text' });
+    expect(result.structuredContent).toMatchObject({
+      error: { data: { reason: 'empty_text_filter', retryable: false } },
+    });
+  });
   const urls = () => http.calls.map((entry) => entry.request.url);
   /** Text a CommonMark reader sees in the domain block of `content[]`. */
   const bodyText = (reply: Awaited<ReturnType<typeof call>>) => {
@@ -1350,7 +1360,7 @@ describe('sectionsContaining stays linear', { timeout: 0 }, () => {
     ],
   ])('on %s', (_shape, build) =>
     expectLinearCpu(
-      ({ sections, query }: Scan) => sectionsContaining(sections, query),
+      ({ sections, query }: Scan) => sectionsContaining(sections, textMatcher('contains', query)),
       build,
       sizes,
     ),

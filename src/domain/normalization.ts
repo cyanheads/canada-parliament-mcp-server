@@ -371,11 +371,17 @@ export function normalizeNameQuery(value: string): string {
 /**
  * Literal case-insensitive substring test for `query` that ignores accents and the dash, quote, and
  * whitespace variants {@link foldText} merges, folding `query` once for every value it is given. A
- * null value never matches. Every pair a Unicode-normalized case-insensitive match accepts still
- * matches; returned text and filter echoes are never folded.
+ * null value never matches. Reject nonblank filters that lose all searchable text before any read.
  */
-export function textMatcher(query: string): (value: string | null) => boolean {
+export function textMatcher(
+  field: 'name' | 'riding' | 'titleContains' | 'subjectContains' | 'contains',
+  query: string,
+): (value: string | null) => boolean {
   const folded = foldText(query);
+  if (!folded.trim() && query.trim())
+    throw rejectFilter(field, 'Expected searchable text after removing accents.', {
+      reason: 'empty_text_filter',
+    });
   return (value) => value !== null && foldText(value).includes(folded);
 }
 /** Reject strings that CommonMark cannot preserve exactly. */

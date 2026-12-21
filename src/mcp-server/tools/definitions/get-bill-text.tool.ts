@@ -57,14 +57,12 @@ const explanatoryNotes = () =>
     'Explanatory notes on existing text, never enacted text, kept apart from the text; or null.',
   );
 /**
- * Body sections whose marginal note, text, or explanatory notes contain `query`, as
- * {@link textMatcher} compares them.
+ * Apply the validated filter to each section's marginal note, text, and explanatory notes.
  */
 export function sectionsContaining(
   sections: readonly BillTextSection[],
-  query: string,
+  matches: ReturnType<typeof textMatcher>,
 ): BillTextSection[] {
-  const matches = textMatcher(query);
   return sections.filter((section) =>
     [section.marginalNote, section.text, section.explanatoryNotes].some(matches),
   );
@@ -419,6 +417,15 @@ export const getBillTextTool = tool('canparl_get_bill_text', {
       retryable: false,
       thrownBy: 'service',
     },
+    {
+      reason: 'empty_text_filter',
+      code: JsonRpcErrorCode.ValidationError,
+      severity: 'notice',
+      when: 'contains is nonblank but has no searchable text after removing accents.',
+      recovery: 'Provide searchable text in the named field or omit that filter.',
+      retryable: false,
+      thrownBy: 'service',
+    },
   ],
   async handler(input, ctx) {
     const request = createRequestContext(ctx);
@@ -439,6 +446,7 @@ export const getBillTextTool = tool('canparl_get_bill_text', {
         );
       const limit = clampCount('limit', input.limit ?? DEFAULT_LIMIT[paged ?? 'body'], PAGE_CAP);
       const billCode = normalizeBillCode(input.billCode);
+      const matches = input.contains ? textMatcher('contains', input.contains) : null;
       const service = getLegisinfoService();
       const resolved = await service.resolveSession(input.session, request);
       const session = resolved.data;
@@ -531,8 +539,7 @@ export const getBillTextTool = tool('canparl_get_bill_text', {
       if (!paged)
         return { kind: 'segment' as const, ...head, introduction: data.introduction, provenance };
       // contains is rejected above for any segment but body.
-      const records =
-        input.contains === undefined ? data[paged] : sectionsContaining(data.body, input.contains);
+      const records = matches ? sectionsContaining(data.body, matches) : data[paged];
       const recordNames = `${RECORD_NAMES[paged]}${input.contains === undefined ? '' : ' matching contains'}`;
       const offset = input.offset ?? 0;
       const end = Math.min(records.length, offset + limit.value);

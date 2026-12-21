@@ -34,6 +34,34 @@ const ballot = { vote_url: vote.url, politician_url: actor.url, ballot: 'Yes' };
 const speech = { url: '/debates/2026/10/20/1/', time: '2026-10-20 12:30:00' };
 
 describe('OpenParliament source records', () => {
+  it.each(['', 'https://openparliament.ca', 'https://api.openparliament.ca'])(
+    'resolves only membership citations on the API host for origin %j',
+    (origin) => {
+      const url = origin + membership.url;
+      const reference = { politician_membership_url: url };
+      const expected = 'https://api.openparliament.ca/politicians/memberships/901/';
+      expect(parseMembership({ ...membership, url })).toMatchObject({
+        url: expected,
+        politicianUrl: 'https://openparliament.ca/politicians/synthetic-member/',
+      });
+      expect(parseBallot({ ...ballot, ...reference })).toMatchObject({
+        membershipUrl: expected,
+        voteUrl: 'https://openparliament.ca/votes/45-1/901/',
+      });
+      expect(parseSpeech({ ...speech, ...reference })).toMatchObject({
+        membershipUrl: expected,
+        url: 'https://openparliament.ca/debates/2026/10/20/1/',
+      });
+    },
+  );
+  it.each(['https://example.org/politicians/memberships/901/', actor.url, '?id=901'])(
+    'rejects invalid membership references %j',
+    (url) => {
+      expect(() => parseMembership({ url })).toThrow();
+      expect(() => parseBallot({ ...ballot, politician_membership_url: url })).toThrow();
+      expect(() => parseSpeech({ ...speech, politician_membership_url: url })).toThrow();
+    },
+  );
   it('retains only usable published alias strings as identity evidence', () => {
     expect(
       parsePoliticianProfile({

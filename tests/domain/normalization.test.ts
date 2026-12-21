@@ -61,7 +61,7 @@ const quoted = (values: readonly string[]) => values.map((value) => `"${value}"`
 /** Text from code points, so combining marks read unambiguously in source. */
 const cp = (...points: number[]) => String.fromCodePoint(...points);
 /** Whether {@link textMatcher} for `query` accepts `value`. */
-const matches = (value: string | null, query: string) => textMatcher(query)(value);
+const matches = (value: string | null, query: string) => textMatcher('contains', query)(value);
 const BILL_SHAPE =
   'Expected a House or Senate bill code such as C-15, C-15A, or S-1001: C or S, an optional single dash or space, a number without leading zeros, then an optional suffix letter.';
 const SLUG_SHAPE =
@@ -412,7 +412,7 @@ describe('source vocabulary and literal matching', () => {
     expect(matches(null, '')).toBe(false);
   });
   it('tests many values against one query, never matching a null value', () => {
-    const matcher = textMatcher('Loi  sur L’UNITÉ');
+    const matcher = textMatcher('contains', 'Loi  sur L’UNITÉ');
     expect(
       [
         "Loi sur l'unité de l'économie canadienne",
@@ -422,7 +422,7 @@ describe('source vocabulary and literal matching', () => {
         '',
       ].map(matcher),
     ).toEqual([true, false, false, true, false]);
-    const empty = textMatcher('');
+    const empty = textMatcher('contains', '');
     expect(['', 'anything', null].map(empty)).toEqual([true, true, false]);
   });
 });
@@ -676,6 +676,13 @@ describe('accent-, dash-, quote-, and whitespace-insensitive substring filters',
     expect(normalizeVocabulary('bloc québécois', PARTIES)).toBe('Bloc Québécois');
   });
 
+  /** A decomposed slice can isolate only marks, which used to match every value. */
+  function rejectsMarkSlice(query: string) {
+    if (!query.trim() || previousFold(query).trim()) return false;
+    expect(() => textMatcher('contains', query)).toThrow('contains: Expected searchable text');
+    return true;
+  }
+
   /** Queries drawn from `sources`, as written, uppercased, and decomposed, at the given lengths. */
   function supersetMisses(
     sources: readonly string[],
@@ -691,6 +698,7 @@ describe('accent-, dash-, quote-, and whitespace-insensitive substring filters',
           for (const length of lengths) {
             if (start + length > variant.length) break;
             const query = variant.slice(start, start + length);
+            if (rejectsMarkSlice(query)) continue;
             const plainQuery = normalizeText(query);
             for (const [index, value] of values.entries()) {
               if (!plainValues[index]?.includes(plainQuery)) continue;
@@ -757,6 +765,7 @@ describe('accent-, dash-, quote-, and whitespace-insensitive substring filters',
           for (const length of [1, 2, 5, 13]) {
             if (start + length > variant.length) break;
             const query = variant.slice(start, start + length);
+            if (rejectsMarkSlice(query)) continue;
             const folded = previousFold(query);
             for (const [index, value] of FOLD_CASES.entries()) {
               if (!before[index]?.includes(folded)) continue;
@@ -776,7 +785,7 @@ describe('accent-, dash-, quote-, and whitespace-insensitive substring filters',
       for (const variant of [source, source.toUpperCase(), source.normalize('NFD')])
         for (let start = 0; start < variant.length; start += 5) {
           const query = variant.slice(start, start + 9);
-          const matcher = textMatcher(query);
+          const matcher = textMatcher('contains', query);
           for (const value of [...FOLD_CASES, null]) {
             const expected = value !== null && foldText(value).includes(foldText(query));
             if (matcher(value) !== expected)
@@ -1018,7 +1027,8 @@ describe('substring fold timing', { timeout: 0 }, () => {
   });
   it('stays linear in the rows and the query', () => {
     expectLinearCpu(
-      ({ rows, query }: { rows: string[]; query: string }) => rows.filter(textMatcher(query)),
+      ({ rows, query }: { rows: string[]; query: string }) =>
+        rows.filter(textMatcher('contains', query)),
       (n: number) => ({
         rows: Array.from({ length: n / 64 }, () => 'Loi sur l’unité'),
         query: 'Loi sur l’unité '.repeat(n / 16),

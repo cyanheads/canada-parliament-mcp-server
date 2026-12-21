@@ -217,6 +217,15 @@ export const searchBillsTool = tool('canparl_search_bills', {
       retryable: false,
       thrownBy: 'service',
     },
+    {
+      reason: 'empty_text_filter',
+      code: JsonRpcErrorCode.ValidationError,
+      severity: 'notice',
+      when: 'titleContains is nonblank but has no searchable text after removing accents.',
+      recovery: 'Provide searchable text in the named field or omit that filter.',
+      retryable: false,
+      thrownBy: 'service',
+    },
   ],
   async handler(input, ctx) {
     const request = createRequestContext(ctx);
@@ -244,6 +253,9 @@ export const searchBillsTool = tool('canparl_search_bills', {
       } catch (error) {
         throw ctx.fail('invalid_date_range', ...filterFailure(error));
       }
+      const titleMatches = input.titleContains
+        ? textMatcher('titleContains', input.titleContains)
+        : null;
       const official = getLegisinfoService();
       const resolved = await official.resolveSession(input.session, request);
       const session = resolved.data;
@@ -306,7 +318,6 @@ export const searchBillsTool = tool('canparl_search_bills', {
           offset = page.nextOffset;
         }
       }
-      const titleMatches = input.titleContains ? textMatcher(input.titleContains) : null;
       const bounded = activityFrom !== undefined || activityTo !== undefined;
       const inRange = (day: string | null) =>
         day !== null &&
