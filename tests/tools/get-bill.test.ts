@@ -168,6 +168,7 @@ const expectedStage = (id: number, chamber: 'House' | 'Senate' | null) => ({
     },
   ],
   decisions: [decision, { second: { url: 'https://example.test/decision?a=1&b=2' } }],
+  speeches: null,
   significantEvents: [{ event: ['first', { deeper: prose }] }],
   endOfStageEvent: { closed: false, remarks: prose },
 });
@@ -214,6 +215,73 @@ describe('canparl_get_bill production contract', () => {
     });
     return bill;
   }
+  it('returns the designated House speaker and caucus on both surfaces', async () => {
+    const { session, billCode } = routeReal('45-1-c-9');
+    const page = check(await call({ session, billCode, section: 'stages.house' }));
+    const reading = page.stages?.house?.find((row) => row.name.en === 'Second reading');
+    expect(reading?.speeches?.[0]).toEqual({
+      role: { en: 'Sponsor’s speech', fr: 'Discours du parrain' },
+      name: 'Sean Fraser',
+      personId: '88316',
+      chamber: 'House',
+      caucus: { en: 'Liberal', fr: 'Libéral' },
+      sittingNumber: '28',
+      dateTime: '2025-09-24T15:59:14',
+      url: null,
+    });
+  });
+  it('keeps Senate speeches sharing one link in order on a one-stage page', async () => {
+    const url = 'https://sencanada.ca/en/content/sen/chamber/451/debates/015db_2025-06-25-e#73';
+    const common = {
+      Url: url,
+      ChamberOrganizationId: 2,
+      MeetingNumber: 15,
+      SpeechDateTime: '2025-06-25T00:00:00',
+    };
+    http.route({
+      match: detail(),
+      respond: Response.json([
+        rawBill('C-901', {
+          BillStages: {
+            SenateBillStages: [
+              stage(1),
+              {
+                BillStageId: 2,
+                Speeches: [
+                  { ...common, PersonId: 109822, PersonName: 'Hassan Yussuff' },
+                  { ...common, PersonId: 29971, PersonName: 'Leo Housakos' },
+                ],
+              },
+            ],
+          },
+        }),
+      ]),
+    });
+    const page = check(
+      await call({
+        session: '45-1',
+        billCode: 'C-901',
+        section: 'stages.senate',
+        offset: 1,
+        limit: 1,
+      }),
+    );
+    expect(page.stages?.senate).toMatchObject([
+      {
+        speeches: [
+          {
+            name: 'Hassan Yussuff',
+            chamber: 'Senate',
+            personId: '109822',
+            url,
+            dateTime: '2025-06-25T00:00:00',
+            sittingNumber: '15',
+          },
+          { name: 'Leo Housakos', chamber: 'Senate', personId: '29971', url },
+        ],
+      },
+    ]);
+  });
   it('outlines rendered overflow and pages whole nested records without loss', async () => {
     const records = Array.from({ length: 7 }, (_, i) => ({
       id: i,
@@ -897,6 +965,7 @@ describe('canparl_get_bill production contract', () => {
           stateAsOf: null,
           committee: null,
           sittings: null,
+          speeches: null,
           committeeMeetings: null,
           decisions: index === 0 ? [] : null,
           significantEvents: index === 0 ? [] : null,
@@ -1807,6 +1876,7 @@ describe('canparl_get_bill production contract', () => {
     for (const description of [
       stage.shape.stateAsOf.description,
       stage.shape.sittings.unwrap().element.shape.date.description,
+      stage.shape.speeches.unwrap().element.shape.dateTime.description,
       stage.shape.committeeMeetings.unwrap().element.shape.date.description,
       stage.shape.decisions.description,
       stage.shape.significantEvents.description,

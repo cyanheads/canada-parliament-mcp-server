@@ -1,6 +1,6 @@
 # canada-parliament-mcp-server - Directory Structure
 
-Generated on: 2026-12-07 16:22:39
+Generated on: 2026-12-21 04:13:33
 
 ```text
 canada-parliament-mcp-server/
@@ -330,6 +330,7 @@ canada-parliament-mcp-server/
 ├── server.json
 ├── tsconfig.build.json
 ├── tsconfig.json
+├── tsconfig.scripts.json
 └── vitest.config.ts
 ```
 

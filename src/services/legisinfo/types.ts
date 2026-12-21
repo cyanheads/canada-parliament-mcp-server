@@ -56,6 +56,18 @@ export interface Stage {
         published: boolean | null;
       }[]
     | null;
+  speeches:
+    | {
+        role: BilingualText;
+        name: string | null;
+        personId: string | null;
+        chamber: Chamber | null;
+        caucus: BilingualText;
+        sittingNumber: string | null;
+        dateTime: string | null;
+        url: string | null;
+      }[]
+    | null;
   state: { id: number | null; en: string | null; fr: string | null };
   stateAsOf: string | null;
 }

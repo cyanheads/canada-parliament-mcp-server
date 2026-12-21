@@ -4,7 +4,7 @@ description: Use canparl_* tools to trace a Canadian federal bill through its ve
 license: Apache-2.0
 metadata:
   author: "cyanheads"
-  version: "1.5"
+  version: "1.6"
 ---
 
 ## Scope
@@ -15,7 +15,7 @@ Use this guide when a parliamentary question needs evidence from more than one r
 
 Keep a bill's returned session and billCode together throughout the investigation, including any suffix letter. Carry that session with each division number obtained from canparl_get_bill or canparl_search_votes; a number alone does not identify the historical division.
 
-For a member profile, pass the returned canparl_search_members detailLookup to canparl_get_member. For a historical division participant, the ballot row's personId can filter canparl_get_vote directly and, for members of the 36th Parliament onward, also opens their profile in canparl_get_member. A personId is never an OpenParliament slug: canparl_search_bills sponsor, canparl_search_speeches politician, and canparl_get_member slug read a personId only for a current MP. Any other digit-only value is an OpenParliament ID, so an answer for a former MP's personId can silently be another politician's. When the notice says the value is also a former MP's personId, call canparl_get_member with that personId and pass its member.slug where one is returned; a null slug means OpenParliament holds no verified profile for that member.
+For a member profile, pass the returned canparl_search_members detailLookup to canparl_get_member. For a historical division participant, the ballot row's personId can filter canparl_get_vote directly and, for members of the 36th Parliament onward, also opens their profile in canparl_get_member. A personId is never an OpenParliament slug: canparl_search_bills sponsor, canparl_search_speeches politician, and canparl_get_member slug read a personId only for a current MP. Any other digit-only value is an OpenParliament ID, so an answer for a former MP's personId can silently be another politician's. When the notice says the value is also a former MP's personId, call canparl_get_member with that personId and pass its member.slug where one is returned; a null slug means the server could not verify a profile. Check unavailable before drawing conclusions about coverage.
 
 Use a bill sponsor's personId with canparl_get_member when sponsor.chamber is House. A Senate sponsor's official personId belongs to the Senate, outside the member, division, and speech tools.
 
@@ -70,6 +70,10 @@ On bill_text_timeout, retry shortly with the same publication and language. The 
 Pass the complete postal code to canparl_search_members postalCode. It returns the sitting MPs whose ridings contain the code, more than one when the code spans ridings, and an empty page with a notice for an unassigned code or a vacant riding. It reads the current roster only and cannot name who represented a code in an earlier Parliament; for that, search that Parliament's roster with parliament and the riding name. Pass the row's detailLookup to canparl_get_member.
 
 ### Research what a member said about legislation
+
+To identify a designated sponsor or response speech, read speeches on the relevant stage in canparl_get_bill (section stages.house or stages.senate). Use the recorded role and caucus. A null list leaves coverage unknown. For a Senate speaker, follow the supplied url when available. Several speakers may share a link, so check the name in the debate.
+
+For a House speaker, pass the row's personId to canparl_get_member when present. If it returns member.slug, use that slug as politician in canparl_search_speeches. Set billDebated to the bill's session and code and set dateFrom and dateTo to the date in the speech's dateTime when available. Check the speaker, time and text before quoting. The same MP can also ask questions or intervene that day.
 
 Resolve the member and bill first. In canparl_search_speeches, distinguish speeches indexed under the bill being debated from speeches mentioning that bill. Combining those relationships narrows the query to their intersection; use separate searches when the question asks for either relationship.
 

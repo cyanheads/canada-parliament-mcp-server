@@ -53,6 +53,57 @@ const real = (name: RealDossier) => {
 };
 
 describe('official bill records', () => {
+  it('retains second reading in both chambers when the source has no speaker identity', () => {
+    const { house, senate } = real('37-1-c-15a').stages;
+    expect(house?.find((stage) => stage.name.en === 'Second reading')?.sittings?.[0]?.number).toBe(
+      '91',
+    );
+    expect(senate?.find((stage) => stage.name.en === 'Second reading')?.sittings?.[0]?.number).toBe(
+      '66',
+    );
+    const speeches = house?.find((stage) => stage.name.en === 'Second reading')?.speeches;
+    expect(speeches).toHaveLength(5);
+    expect(speeches?.[0]).toEqual({
+      role: { en: 'Sponsor’s speech', fr: 'Discours du parrain' },
+      name: null,
+      personId: null,
+      chamber: 'House',
+      caucus: { en: null, fr: null },
+      sittingNumber: '54',
+      dateTime: '2001-05-03T00:00:00',
+      url: 'https://www.ourcommons.ca/DocumentViewer/en/37-1/house/sitting-54/hansard#LINK235',
+    });
+  });
+  it('preserves absent, empty and sparse speech collections without assuming the stage chamber', () => {
+    const { house } = dossier({
+      ...identity,
+      BillStages: {
+        HouseBillStages: [
+          { BillStageId: 1 },
+          { BillStageId: 2, Speeches: null },
+          { BillStageId: 3, Speeches: [] },
+          { BillStageId: 4, Speeches: [{ Url: '  ' }] },
+        ],
+      },
+    }).stages;
+    expect(house?.map((stage) => stage.speeches)).toEqual([
+      null,
+      null,
+      [],
+      [
+        {
+          role: { en: null, fr: null },
+          name: null,
+          personId: null,
+          chamber: null,
+          caucus: { en: null, fr: null },
+          sittingNumber: null,
+          dateTime: null,
+          url: null,
+        },
+      ],
+    ]);
+  });
   it.each([42, false, 'not a date', '2026-02-29T12:30:00-05:00'])(
     'preserves usable list rows with an unconvertible reading %j',
     (value) => {
@@ -457,6 +508,7 @@ describe('official bill records', () => {
   it.each([
     { ...identity, ParliamentNumber: '45' },
     { ...identity, BillStages: { RoyalAssent: {} } },
+    { ...identity, BillStages: { RoyalAssent: [{ BillStageId: 1, Speeches: {} }] } },
     { ...identity, Publications: [{ PublicationId: 0 }] },
     {
       ...identity,

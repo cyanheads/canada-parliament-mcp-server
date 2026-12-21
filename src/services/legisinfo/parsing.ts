@@ -325,6 +325,22 @@ function parseStage(row: JsonRecord, chamber: Stage['chamber']): Stage {
         name: bilingual(sitting, 'Name'),
         published: bool(sitting.IsPublished),
       })) ?? null,
+    speeches:
+      records(row.Speeches)?.map((speech) => {
+        // Early dossiers use zero for unidentified speakers, even on linked speeches.
+        const personId = integer(speech.PersonId);
+        const organization = integer(speech.ChamberOrganizationId);
+        return {
+          role: bilingual(speech, 'EventTypeName'),
+          name: text(speech.PersonName),
+          personId: personId !== null && personId > 0 ? String(personId) : null,
+          chamber: organization === 1 ? 'House' : organization === 2 ? 'Senate' : null,
+          caucus: bilingual(speech, 'CaucusShortName'),
+          sittingNumber: scalar(speech.MeetingNumber),
+          dateTime: text(speech.SpeechDateTime),
+          url: text(speech.Url),
+        };
+      }) ?? null,
     committeeMeetings:
       records(row.CommitteeMeetings)?.map((meeting) => ({
         number: scalar(meeting.Number),

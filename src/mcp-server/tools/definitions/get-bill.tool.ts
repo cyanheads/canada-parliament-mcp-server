@@ -162,6 +162,30 @@ const StageSchema = z
       )
       .nullable()
       .describe('Sittings.'),
+    speeches: z
+      .array(
+        z
+          .object({
+            role: BilingualTextSchema.describe('Speech role in English and French.'),
+            name: text().describe('Speaker name as recorded.'),
+            personId: text().describe(
+              'Pass a House personId to canparl_get_member. A Senate personId is not a House member ID.',
+            ),
+            chamber: chamber().describe('Chamber recorded on the speech.'),
+            caucus: BilingualTextSchema.describe('Caucus at the time of the speech.'),
+            sittingNumber: text().describe('Sitting number recorded on the speech.'),
+            dateTime: text().describe(
+              'Speech date-time in Ottawa time as published, without an offset.',
+            ),
+            url: text().describe('Debate link, or null when blank or unavailable.'),
+          })
+          .strict()
+          .describe('A speech designated by LEGISinfo.'),
+      )
+      .nullable()
+      .describe(
+        'Sponsor and response speeches in source order. For House Hansard, pass a verified member.slug as politician to canparl_search_speeches with billDebated and the sitting date as dateFrom and dateTo. Matches can include other interventions.',
+      ),
     committeeMeetings: z
       .array(
         z
