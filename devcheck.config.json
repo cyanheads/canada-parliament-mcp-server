@@ -12,6 +12,9 @@
     "ignorePatterns": []
   },
   "lint": {},
+  "outdated": {
+    "allowlist": ["fast-check"]
+  },
   "packaging": {
     "pluginManifests": true
   }
