@@ -379,11 +379,24 @@ export class LegisinfoService {
     return { data: sessionToken(value), provenance: [] };
   }
 
-  /** Retrieve and validate the entire known official session before local filtering. */
-  async listBills(session: string, request: RequestContext): Promise<SourceResult<ListedBill[]>> {
+  /** Fetch the full result set in source order. Omit filters for the session vocabulary. */
+  async listBills(
+    session: string,
+    request: RequestContext,
+    filters: {
+      keywords?: string | undefined;
+      language?: 'en' | 'fr';
+      sponsorPersonId?: string | null;
+    } = {},
+  ): Promise<SourceResult<ListedBill[]>> {
     const verified = await this.verifySession(session, request);
+    const route = filters.language === 'fr' ? 'fr/projets-de-loi' : 'en/bills';
+    const query = new URLSearchParams({ parlsession: verified.data });
+    if (filters.keywords) query.set('keywords', filters.keywords);
+    // Keep decimal IDs intact, including values beyond the safe integer range.
+    if (filters.sponsorPersonId != null) query.set('sponsor', filters.sponsorPersonId);
     const result = await this.load(
-      `/legisinfo/en/bills/json?parlsession=${verified.data}`,
+      `/legisinfo/${route}/json?${query}`,
       FIVE_MINUTES,
       (body) => {
         const rows = parseBillRecords(body);
@@ -605,7 +618,7 @@ export class LegisinfoService {
   }
 
   /** The canonical session token, verified against the official session index it returns. */
-  private async verifySession(
+  async verifySession(
     session: string,
     request: RequestContext,
   ): Promise<SourceResult<string> & { index: LegisinfoSession[] }> {

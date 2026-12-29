@@ -25,6 +25,17 @@ import type { BillDossier } from '@/services/legisinfo/types.js';
 import { formatResult, OUTLINE_THRESHOLD_BYTES, renderValue, responseBytes } from './_format.js';
 
 const text = () => z.string().nullable();
+/** LEGISinfo, the Library and the printed bill publish distinct summaries. */
+function missingSection(section: string, dossier: BillDossier): string {
+  if (section !== 'summary.en' && section !== 'summary.fr')
+    return 'Section is unavailable in the official source.';
+  const language = section === 'summary.en' ? 'en' : 'fr';
+  const library = dossier.legislativeSummaryUrl
+    ? ' See legislativeSummaryUrl for the separate Library of Parliament summary.'
+    : '';
+  return `LEGISinfo has no short summary in ${language === 'en' ? 'English' : 'French'}.${library} For the summary printed in the bill, if available, call canparl_get_bill_text with the same session and billCode, segment: "introduction" and language: "${language}".`;
+}
+
 const integer = () => z.number().int().nullable();
 const chamber = () => z.enum(['House', 'Senate']).nullable();
 const sectionNames = [
@@ -310,7 +321,7 @@ export const getBillTool = tool('canparl_get_bill', {
             chamber: chamber().describe('Chamber identified by the sponsor affiliation, or null.'),
             name: text().describe('Official sponsor name, or null.'),
             personId: text().describe(
-              'Official person ID, or null. With chamber House, use it as personId in canparl_get_member. The member, division, and speech tools cover the House only.',
+              'Official person ID, or null. Pass it as sponsorPersonId to canparl_search_bills for either chamber. With chamber House, use it as personId in canparl_get_member. The member, division, and speech tools cover the House only.',
             ),
             riding: text().describe('Sponsor riding, or null.'),
             title: BilingualTextSchema.describe(
@@ -450,8 +461,18 @@ export const getBillTool = tool('canparl_get_bill', {
           .strict()
           .nullable()
           .describe('Enacted statute when both year and chapter exist; otherwise null.'),
-        summary: languageText('legislative summary as plain text').describe(
-          'Library of Parliament legislative summary; summary.en and summary.fr sections each return one language.',
+        legislativeSummaryUrl: z
+          .object({
+            en: z.string().describe('English Library of Parliament summary link.'),
+            fr: z.string().describe('French Library of Parliament summary link.'),
+          })
+          .strict()
+          .nullable()
+          .describe(
+            'Full dossier, outline and summary sections carry both links when LEGISinfo flags a full Library summary, otherwise null. Links are not fetched.',
+          ),
+        summary: languageText('short legislative summary as plain text').describe(
+          "LEGISinfo's short summary. The summary.en and summary.fr sections each return one language. Check legislativeSummaryUrl separately for a full summary.",
         ),
         notes: languageText('dossier notes as plain text, each link kept as text (href)').describe(
           'Official dossier notes; notes.en and notes.fr sections each return one language.',
@@ -620,6 +641,7 @@ export const getBillTool = tool('canparl_get_bill', {
         return {
           kind: 'outline' as const,
           bill: full.bill,
+          legislativeSummaryUrl: full.legislativeSummaryUrl,
           sponsor: full.sponsor,
           statute: full.statute,
           milestones: full.milestones,
@@ -640,7 +662,7 @@ export const getBillTool = tool('canparl_get_bill', {
       const end = values === null ? 0 : Math.min(values.length, input.offset + limit.value);
       const disclosure =
         selected.value === null
-          ? 'Section is unavailable in the official source.'
+          ? missingSection(selected.name, full)
           : values?.length === 0
             ? 'Section has no records.'
             : values !== null && input.offset >= values.length
@@ -653,6 +675,9 @@ export const getBillTool = tool('canparl_get_bill', {
         bill: full.bill,
         provenance: full.provenance,
         [selected.parent]: selected.child === undefined ? value : { [selected.child]: value },
+        ...(selected.parent === 'summary'
+          ? { legislativeSummaryUrl: full.legislativeSummaryUrl }
+          : {}),
         pagination: {
           section: selected.name,
           offset: input.offset,

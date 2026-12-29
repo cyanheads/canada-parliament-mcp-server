@@ -170,6 +170,8 @@ export interface BillDossier {
   bill: BillSummary;
   divisions: BillDivision[] | null;
   interChamberMessages: InterChamberMessage[] | null;
+  /** Library of Parliament links when LEGISinfo marks the full summary available. */
+  legislativeSummaryUrl: { en: string; fr: string } | null;
   milestones: BillMilestones;
   /** Plain text; each link keeps its target as `text (href)`. */
   notes: BilingualText;
@@ -188,7 +190,7 @@ export interface BillDossier {
   };
   stages: { house: Stage[] | null; senate: Stage[] | null; royalAssent: Stage[] | null };
   statute: { year: number; chapter: string; citation: string } | null;
-  /** Library of Parliament legislative summary as plain text. */
+  /** LEGISinfo's short summary as plain text, independent of the full summary. */
   summary: BilingualText;
   webReferences: WebReference[] | null;
 }

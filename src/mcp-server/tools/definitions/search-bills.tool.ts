@@ -1,9 +1,9 @@
 /**
- * @fileoverview Complete official-session bill filtering with bounded sponsor intersection.
+ * @fileoverview LEGISinfo keyword and sponsor search with local filters and indexed MP fallback.
  * @module mcp-server/tools/definitions/search-bills.tool
  */
 import { tool, z } from '@cyanheads/mcp-ts-core';
-import { JsonRpcErrorCode, serviceUnavailable } from '@cyanheads/mcp-ts-core/errors';
+import { JsonRpcErrorCode, McpError, serviceUnavailable } from '@cyanheads/mcp-ts-core/errors';
 import {
   BILL_CODE_FORMAT,
   clampCount,
@@ -16,6 +16,8 @@ import {
   normalizeFilter,
   normalizeSlug,
   normalizeVocabulary,
+  PERSON_ID,
+  PERSON_ID_FORMAT,
   paginate,
   textMatcher,
   validateDateRange,
@@ -57,11 +59,15 @@ const SearchBillSchema = BillSummarySchema.extend({
     .describe('Recorded reading dates, only when includeMilestones is true.'),
 }).describe('Official bill summary with optional reading dates.');
 
+const LanguageSchema = z.enum(['en', 'fr']);
+
 const enrichment = {
   appliedFilters: z
     .object({
       session: z.string().describe('Resolved official session.'),
       titleContains: z.string().nullable().describe('Trimmed literal title filter, or null.'),
+      keywords: z.string().nullable().describe('Trimmed LEGISinfo search expression, or null.'),
+      language: LanguageSchema.describe('Language of the LEGISinfo search.'),
       billCode: z.string().nullable().describe('Canonical exact bill code, or null.'),
       originatingChamber: z
         .enum(['House', 'Senate'])
@@ -78,10 +84,16 @@ const enrichment = {
         .string()
         .nullable()
         .describe('Verified canonical OpenParliament sponsor slug, or null.'),
+      sponsorPersonId: z
+        .string()
+        .nullable()
+        .describe('Official ID used for LEGISinfo sponsor filtering, or null.'),
       sponsorName: z
         .string()
         .nullable()
-        .describe('Name on the verified OpenParliament sponsor profile, or null.'),
+        .describe(
+          'Sponsor name from the official roster or matching dossier, or from the indexed profile for indexed results. Null when unavailable.',
+        ),
     })
     .strict()
     .describe('Normalized filters applied together with AND.'),
@@ -97,16 +109,22 @@ const enrichment = {
     ),
 };
 
-/** Find official bills after applying all filters to the complete selected session. */
+/** Find bills after intersecting every filter in the requested session. */
 export const searchBillsTool = tool('canparl_search_bills', {
   description:
-    'Find House and Senate bills in one session by title, number, type, chamber, status, indexed MP sponsor, or dates of readings or royal assent. Set includeMilestones for the six Ottawa reading dates. Sponsor results are the OpenParliament-indexed subset; fetch a bill for its sponsor, stages, divisions, and statute citation. Omitted session means the verified current official session. Follow nextOffset with identical filters.',
+    'Find House and Senate bills in one session by keywords, title, number, type, chamber, status, sponsor or dates of readings or royal assent. Use sponsorPersonId for an official MP or Senator ID. Set includeMilestones for the six Ottawa reading dates. Use canparl_get_bill for the sponsor, stages, divisions and statute citation. Omitted session means the verified current official session. Follow nextOffset with identical filters. Keyword order is stable within the cached feed and may change on refresh.',
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
   inputAliases: { query: 'titleContains' },
   input: z.object({
     session: SessionInputSchema,
     titleContains: OptionalStringSchema.describe(
-      'Literal substring of any English or French long or short title; matching ignores case, accents, dash and quote styles, and repeated whitespace.',
+      'Literal substring of any English or French long or short title; matching ignores case, accents, dash and quote styles, and repeated whitespace. Between letters or digits, runs of dashes and spaces match each other.',
+    ),
+    keywords: OptionalStringSchema.describe(
+      'Search beyond titles with LEGISinfo. Words default to AND. Use OR for alternatives or double quotes for a phrase. English housing can also match house, so try "affordable housing". Hits need not contain the phrase in the latest bill body.',
+    ),
+    language: LanguageSchema.default('en').describe(
+      'LEGISinfo search language, en (default) or fr. Title matching remains bilingual.',
     ),
     billCode: optionalFormat(BILL_CODE_FORMAT).describe(
       'Exact bill code, including a split-bill suffix letter such as C-15A; accepts bill s321, S321, S 321, or S-321.',
@@ -133,7 +151,10 @@ export const searchBillsTool = tool('canparl_search_bills', {
         'Include all six reading dates on each bill, independent of activity filters. Defaults to false.',
       ),
     sponsor: OptionalStringSchema.describe(
-      "MP OpenParliament slug or politician path/HTTPS URL (member.slug from canparl_get_member, or an includeFormer canparl_search_members row), or a current MP's official personId; Senators are not indexed. A digit-only value equal to a current personId, or its /politicians/<digits>/ path or profile URL, is read as that personId. Any other digit-only value is an OpenParliament ID; a notice names the former MP whose personId it also is.",
+      "MP OpenParliament slug, /politicians/ path or HTTPS profile URL, or a current MP's official personId. Digits in any form resolve as a current personId first, otherwise as an indexed OpenParliament ID with a notice for former-MP collisions. Current personIds and named profiles with one official ID use LEGISinfo. For a Senator or former MP's official ID, use sponsorPersonId instead.",
+    ),
+    sponsorPersonId: optionalFormat(PERSON_ID_FORMAT).describe(
+      'Official decimal personId of an MP, former MP or Senator, such as sponsor.personId from canparl_get_bill. Searches LEGISinfo directly. Omit sponsor.',
     ),
     limit: LimitSchema.unwrap()
       .default(10)
@@ -152,12 +173,14 @@ export const searchBillsTool = tool('canparl_search_bills', {
     bills: z
       .array(SearchBillSchema)
       .describe(
-        'Matching official bills ordered by chamber prefix, number, then split-bill suffix letter.',
+        'Matching bills in LEGISinfo order for keywords, otherwise by chamber prefix, number, then split-bill suffix letter.',
       ),
     pagination: PaginationSchema.describe('Local continuation in the filtered ordering.'),
     sponsorCoverage: z
-      .enum(['not_applied', 'openparliament_index'])
-      .describe('Whether the result is restricted to the third-party sponsor index.'),
+      .enum(['not_applied', 'official', 'openparliament_index'])
+      .describe(
+        'Sponsor filter source. Official uses LEGISinfo. The OpenParliament index may lag and excludes Senators.',
+      ),
     provenance: z
       .array(SourceSchema)
       .describe('Original retrieval metadata from all source requests.'),
@@ -187,7 +210,7 @@ export const searchBillsTool = tool('canparl_search_bills', {
       reason: 'invalid_bill_filter',
       code: JsonRpcErrorCode.ValidationError,
       severity: 'notice',
-      when: 'Unrecognized chamber, type, or status, or a malformed sponsor slug.',
+      when: 'Unrecognized chamber, type or status, a malformed sponsor slug, or conflicting sponsor filters.',
       recovery:
         "Retry canparl_search_bills with a value or shape the error names; canparl_list_reference topics bill_types and bill_statuses list types and statuses, and a sponsor is member.slug from canparl_get_member, a slug from an includeFormer canparl_search_members row, or a current MP's personId.",
       retryable: false,
@@ -198,7 +221,7 @@ export const searchBillsTool = tool('canparl_search_bills', {
       severity: 'notice',
       when: 'Sponsor slug has no profile of its own, or a current personId has no unique verified OpenParliament profile.',
       recovery:
-        'Call canparl_search_members with includeFormer true and a surname or full name, then pass a returned slug as sponsor.',
+        'Pass an official MP or Senator ID as sponsorPersonId instead of sponsor. For an OpenParliament profile, call canparl_search_members with includeFormer true and a surname or full name, then pass a returned slug as sponsor.',
       retryable: false,
     },
     {
@@ -231,6 +254,13 @@ export const searchBillsTool = tool('canparl_search_bills', {
     const request = createRequestContext(ctx);
     try {
       const limit = clampCount('limit', input.limit, LIST_CAP);
+      if (input.sponsor && input.sponsorPersonId)
+        throw ctx.fail('invalid_bill_filter', 'sponsorPersonId: Cannot be combined with sponsor.', {
+          field: 'sponsorPersonId',
+          recovery: {
+            hint: 'Use sponsorPersonId for an official ID or sponsor for a profile, but send only one.',
+          },
+        });
       let billCode: string | null;
       let originatingChamber: 'House' | 'Senate' | null;
       let sponsor: string | null;
@@ -260,22 +290,26 @@ export const searchBillsTool = tool('canparl_search_bills', {
       const resolved = await official.resolveSession(input.session, request);
       const session = resolved.data;
       const provenance = [...resolved.provenance];
-      const result = await official.listBills(session, request);
-      provenance.push(...result.provenance);
+      const { keywords, language } = input;
+      // Validate observed vocabulary against the session, and the session before any MP lookup.
+      const whole =
+        input.billType || input.status
+          ? await official.listBills(session, request, { language })
+          : null;
+      if (whole) provenance.push(...whole.provenance);
+      else if (sponsor)
+        provenance.push(...(await official.verifySession(session, request)).provenance);
       let billType: string | null;
       let status: string | null;
       try {
-        const types = extendVocabulary(
-          BILL_TYPES,
-          result.data.map((bill) => bill.billType),
-        );
+        const types = extendVocabulary(BILL_TYPES, whole?.data.map((bill) => bill.billType) ?? []);
         billType =
           normalizeFilter('billType', input.billType, (value) =>
             normalizeVocabulary(value, types),
           ) ?? null;
         const statuses = extendVocabulary(
           BILL_STATUSES,
-          result.data.map((bill) => bill.status),
+          whole?.data.map((bill) => bill.status) ?? [],
         );
         status =
           normalizeFilter('status', input.status, (value) =>
@@ -286,10 +320,14 @@ export const searchBillsTool = tool('canparl_search_bills', {
       }
       let sponsorKeys: Set<string> | null = null;
       let sponsorName: string | null = null;
-      let identityNotice: string | null = null;
+      let sponsorPersonId = input.sponsorPersonId ?? null;
+      const notices: string[] = [];
       if (sponsor !== null) {
-        const index = getOpenParliamentService();
-        const { profile, formerMember } = await resolvePolitician(sponsor, request, provenance);
+        const { profile, formerMember, currentMember } = await resolvePolitician(
+          sponsor,
+          request,
+          provenance,
+        );
         if (!profile)
           throw ctx.fail(
             'sponsor_not_found',
@@ -297,9 +335,25 @@ export const searchBillsTool = tool('canparl_search_bills', {
             formerMember ? formerMemberRecovery('sponsor') : undefined,
           );
         if (formerMember)
-          identityNotice = formerMemberNotice(sponsor, profile, formerMember, 'sponsor');
+          notices.push(formerMemberNotice(sponsor, profile, formerMember, 'sponsor'));
+        if (currentMember) {
+          sponsorPersonId = currentMember.personId;
+          sponsorName = currentMember.name;
+        } else if (!PERSON_ID.test(sponsor) && profile.personIds?.length === 1) {
+          sponsorPersonId = profile.personIds[0] as string;
+        } else {
+          sponsorName = profile.name;
+        }
         sponsor = profile.slug;
-        sponsorName = profile.name;
+      }
+      if (sponsorPersonId !== null) sponsorPersonId = sponsorPersonId.replace(/^0+/, '') || '0';
+      const result =
+        whole && !keywords && sponsorPersonId === null
+          ? whole
+          : await official.listBills(session, request, { keywords, language, sponsorPersonId });
+      if (result !== whole) provenance.push(...result.provenance);
+      if (sponsor !== null && sponsorPersonId === null) {
+        const index = getOpenParliamentService();
         sponsorKeys = new Set<string>();
         let offset = 0;
         for (let pageNumber = 0; pageNumber < 10; pageNumber++) {
@@ -318,41 +372,76 @@ export const searchBillsTool = tool('canparl_search_bills', {
           offset = page.nextOffset;
         }
       }
+      // List rows carry placeholder names. Verify the dossier belongs to the requested sponsor.
+      const first = result.data[0];
+      if (first && sponsorPersonId !== null && sponsorName === null) {
+        try {
+          const dossier = await official.getBill(session, first.billCode, request);
+          provenance.push(...dossier.provenance);
+          if (dossier.data.sponsor.personId === sponsorPersonId)
+            sponsorName = dossier.data.sponsor.name;
+        } catch (error) {
+          request.throwIfOuterAborted();
+          if (!(error instanceof McpError) || error.code === JsonRpcErrorCode.RequestCancelled)
+            throw error;
+          // The dossier is optional. A 400 or 422 here describes its HTTP request, not the caller's filters.
+          if (
+            typeof error.data?.status !== 'number' &&
+            ![
+              JsonRpcErrorCode.NotFound,
+              JsonRpcErrorCode.ServiceUnavailable,
+              JsonRpcErrorCode.Timeout,
+              JsonRpcErrorCode.RateLimited,
+              JsonRpcErrorCode.SerializationError,
+            ].includes(error.code)
+          )
+            throw error;
+        }
+        if (sponsorName === null)
+          notices.push('The official sponsor name could not be verified from the bill dossier.');
+      }
       const bounded = activityFrom !== undefined || activityTo !== undefined;
       const inRange = (day: string | null) =>
         day !== null &&
         (!activityFrom || day >= activityFrom) &&
         (!activityTo || day <= activityTo);
-      const filtered = result.data
-        .filter(
-          (bill) =>
-            (!sponsorKeys || sponsorKeys.has(`${bill.session}/${bill.billCode}`)) &&
-            (!billCode || bill.billCode === billCode) &&
-            (!originatingChamber || bill.originatingChamber === originatingChamber) &&
-            (!billType || bill.billType === billType) &&
-            (!status || bill.status === status) &&
-            (!bounded ||
-              inRange(bill.royalAssentOttawaDate) ||
-              Object.values(bill.milestones).some(inRange)) &&
-            (!titleMatches ||
-              [bill.longTitle.en, bill.longTitle.fr, bill.shortTitle.en, bill.shortTitle.fr].some(
-                titleMatches,
-              )),
-        )
-        .sort((a, b) => compareBillCodes(a.billCode, b.billCode));
+      const filtered = result.data.filter(
+        (bill) =>
+          (!sponsorKeys || sponsorKeys.has(`${bill.session}/${bill.billCode}`)) &&
+          (!billCode || bill.billCode === billCode) &&
+          (!originatingChamber || bill.originatingChamber === originatingChamber) &&
+          (!billType || bill.billType === billType) &&
+          (!status || bill.status === status) &&
+          (!bounded ||
+            inRange(bill.royalAssentOttawaDate) ||
+            Object.values(bill.milestones).some(inRange)) &&
+          (!titleMatches ||
+            [bill.longTitle.en, bill.longTitle.fr, bill.shortTitle.en, bill.shortTitle.fr].some(
+              titleMatches,
+            )),
+      );
+      if (!keywords) filtered.sort((a, b) => compareBillCodes(a.billCode, b.billCode));
       const page = paginate(filtered, input.offset, limit.value);
-      const notices: string[] = [];
-      if (identityNotice) notices.push(identityNotice);
       if (limit.notice) notices.push(limit.notice);
-      if (page.total === 0)
+      if (page.total === 0) {
+        if (keywords)
+          notices.push(
+            'No bills matched. Check language, reword keywords or relax other filters. A search using only common words can return no matches.',
+          );
+        else if (sponsorPersonId !== null && !first)
+          notices.push(
+            'No bills matched this official sponsor. LEGISinfo returns the same empty list for an unknown ID and for a person who sponsored nothing in this session. Check sponsorPersonId or try another session.',
+          );
+        else
+          notices.push(
+            bounded
+              ? 'No bills matched the applied filters. Widen or remove activityFrom and activityTo and retry canparl_search_bills. Only recorded readings and royal assent with known Ottawa dates count.'
+              : 'No bills matched the applied filters. Try a different session, or broaden or remove a filter and retry canparl_search_bills.',
+          );
+      }
+      if (sponsorKeys)
         notices.push(
-          bounded
-            ? 'No bills matched the applied filters. Widen or remove activityFrom and activityTo and retry canparl_search_bills. Only recorded readings and royal assent with known Ottawa dates count.'
-            : 'No bills matched the applied filters; remove titleContains, status, or billType and retry canparl_search_bills.',
-        );
-      if (sponsor)
-        notices.push(
-          "Sponsor coverage is limited to OpenParliament's index, which may lag and does not index Senators as politicians; use canparl_search_bills without sponsor and canparl_get_bill to check official sponsors.",
+          "Sponsor coverage is limited to OpenParliament's index, which may lag and does not index Senators as politicians. For an official ID use sponsorPersonId instead of sponsor.",
         );
       if (input.offset > 0 && input.offset >= page.total)
         notices.push(
@@ -362,6 +451,8 @@ export const searchBillsTool = tool('canparl_search_bills', {
         appliedFilters: {
           session,
           titleContains: input.titleContains ?? null,
+          keywords: keywords ?? null,
+          language,
           billCode,
           originatingChamber,
           billType,
@@ -369,6 +460,7 @@ export const searchBillsTool = tool('canparl_search_bills', {
           activityFrom: activityFrom ?? null,
           activityTo: activityTo ?? null,
           sponsor,
+          sponsorPersonId,
           sponsorName,
         },
         totalCount: page.total,
@@ -385,7 +477,12 @@ export const searchBillsTool = tool('canparl_search_bills', {
           ? page.items
           : page.items.map(({ milestones, ...bill }) => bill),
         pagination: page.pagination,
-        sponsorCoverage: sponsor ? ('openparliament_index' as const) : ('not_applied' as const),
+        sponsorCoverage:
+          sponsorPersonId !== null
+            ? ('official' as const)
+            : sponsorKeys
+              ? ('openparliament_index' as const)
+              : ('not_applied' as const),
         provenance,
       };
     } finally {

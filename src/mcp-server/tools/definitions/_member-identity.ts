@@ -160,7 +160,7 @@ export async function crosswalkProfile(
     const verified = exactMatches.length > 0 ? exactMatches : matches;
     if (verified.length > 0) return verified.length === 1 ? (verified[0] ?? null) : null;
   }
-  return official.to === null ? ridingProfile(official, request, provenance) : null;
+  return official.to == null ? ridingProfile(official, request, provenance) : null;
 }
 
 /**
@@ -221,7 +221,7 @@ export async function findFormerMember(
     const roster = await getOurCommonsService().listAllMembers(bounded);
     provenance.push(...roster.provenance);
     // A row without an end date contradicts the current roster just read: two cached reads disagree.
-    return roster.data.find((row) => row.personId === digits && row.to !== null) ?? null;
+    return roster.data.find((row) => row.personId === digits && row.to != null) ?? null;
   } catch (error) {
     request.throwIfOuterAborted();
     if (error instanceof McpError) return null;
@@ -248,7 +248,11 @@ export function formerMemberNotice(
   former: RosterMember,
   field: SlugField,
 ): string {
-  return `${digits} was read as OpenParliament's ${profile.name}; it is also the official personId of former MP ${former.name}. For that member, call canparl_get_member with personId ${digits}${followSlug(field)}.`;
+  const route =
+    field === 'sponsor'
+      ? `pass ${digits} as sponsorPersonId instead of sponsor`
+      : `call canparl_get_member with personId ${digits}${followSlug(field)}`;
+  return `${digits} was read as OpenParliament's ${profile.name}; it is also the official personId of former MP ${former.name}. For that member, ${route}.`;
 }
 
 /**
@@ -258,13 +262,18 @@ export function formerMemberNotice(
 export function formerMemberRecovery(field: SlugField): { recovery: { hint: string } } {
   return {
     recovery: {
-      hint: `The ${field} value matches no OpenParliament profile, but its digits are a former MP's official personId; call canparl_get_member with those digits as personId${followSlug(field)}.`,
+      hint:
+        field === 'sponsor'
+          ? "The sponsor value matches no OpenParliament profile, but its digits are a former MP's official personId. Pass those digits as sponsorPersonId instead of sponsor."
+          : `The ${field} value matches no OpenParliament profile, but its digits are a former MP's official personId; call canparl_get_member with those digits as personId${followSlug(field)}.`,
     },
   };
 }
 
 /** A slug filter's verified profile, and the former MP whose official personId it also is. */
 export interface PoliticianResolution {
+  /** A digit-only input found on the current roster, distinct from a numeric profile slug. */
+  currentMember: OurCommonsMember | null;
   /** From {@link findFormerMember}; null for a current personId or a non-numeric slug. */
   formerMember: RosterMember | null;
   /** Null when OpenParliament has no such politician or no unique profile verifies. */
@@ -303,6 +312,7 @@ export async function resolvePolitician(
     if (!(error instanceof McpError) || error.code !== JsonRpcErrorCode.NotFound) throw error;
   }
   return {
+    currentMember: official ?? null,
     profile,
     formerMember: official ? null : await findFormerMember(slug, profile, request, provenance),
   };

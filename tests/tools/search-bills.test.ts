@@ -13,6 +13,7 @@ import {
   assertError,
   assertMeasuredResponse,
   current,
+  detail,
   expectExact,
   listing,
   parseMarkdown,
@@ -28,6 +29,7 @@ import {
   assertFilterRejection,
   type FilterRejection,
 } from '../fixtures/filter-rejection.js';
+import { warmBun } from '../fixtures/markdown-decode.js';
 import {
   currentListUrl,
   realCrosswalkRoster,
@@ -58,7 +60,7 @@ describe('canparl_search_bills production contract', () => {
   let http: ReturnType<typeof setup>;
   beforeEach(() => {
     http = setup();
-    sessions(http);
+    sessions(http, ['45-1', '35-2', '44-1', '35-1', '39-2']);
   });
   afterEach(() => teardown(http));
   const feed = (data = rows) => http.route({ match: listing(), respond: Response.json(data) });
@@ -108,19 +110,19 @@ describe('canparl_search_bills production contract', () => {
     // The body is checked separately so trailer presentation cannot hide domain rows.
     const body = result.content.find((block) => block.type === 'text');
     expect(body?.type).toBe('text');
+    const markdown = result.content
+      .slice(1)
+      .filter((block) => block.type === 'text')
+      .map((block) => block.text)
+      .join('\n');
+    warmBun([body!.text, markdown]);
     const parsedBody = searchBillsTool.output.parse(structured);
     assertDomainParity(parsedBody, searchBillsTool.format!(parsedBody));
     assertDomainParity(parsedBody, [body!]);
     const enrichment = searchBillsTool.enrichment;
     if (!enrichment) throw new Error('Missing declared enrichment');
     for (const [key, schema] of Object.entries(enrichment)) schema.parse(structured[key]);
-    const trailer = parseMarkdown(
-      result.content
-        .slice(1)
-        .filter((b) => b.type === 'text')
-        .map((b) => b.text)
-        .join('\n'),
-    ).text;
+    const trailer = parseMarkdown(markdown).text;
     expectExact(trailerFields(result.content.slice(1)).appliedFilters, structured.appliedFilters);
     for (const key of ['shown', 'cap', 'truncated'])
       expect(trailer).toContain(`${key}: ${String(structured[key])}`);
@@ -133,6 +135,267 @@ describe('canparl_search_bills production contract', () => {
     return structured;
   }
 
+  it.each([
+    ['45-1', 'cybersecurity', ['C-22', 'C-8', 'C-15']],
+    ['45-1', '"artificial intelligence"', ['C-277', 'C-297', 'C-34', 'C-216', 'C-36', 'C-16']],
+    ['44-1', '"foreign interference"', ['C-70', 'S-237', 'C-290', 'C-47', 'S-289']],
+    ['35-1', 'firearms', ['C-68', 'C-293', 'C-260', 'C-118', 'C-34', 'C-7', 'C-41', 'C-37']],
+    ['39-2', '"climate change"', ['C-377', 'C-468', 'C-387']],
+  ] as const)('preserves LEGISinfo order for %s %s', async (session, keywords, codes) => {
+    const [ParliamentNumber, SessionNumber] = session.split('-').map(Number);
+    http.route({
+      match: `${listing(session)}&${new URLSearchParams({ keywords })}`,
+      respond: Response.json(
+        codes.map((code) => rawBill(code, { ParliamentNumber, SessionNumber })),
+      ),
+    });
+    expect(check(await call({ session, keywords: ` ${keywords} ` }))).toMatchObject({
+      total: codes.length,
+      bills: codes.map((billCode) => ({ billCode })),
+      appliedFilters: { keywords, language: 'en' },
+    });
+  });
+  it('keeps bilingual title matching local while selecting the keyword language', async () => {
+    const keywords = 'armes à feu';
+    const french =
+      'https://www.parl.ca/legisinfo/fr/projets-de-loi/json?parlsession=45-1&keywords=armes+%C3%A0+feu';
+    http.route(
+      { match: french, respond: Response.json([rawBill('S-6'), rawBill('C-31')]) },
+      { match: `${listing()}&keywords=armes+%C3%A0+feu`, respond: Response.json([]) },
+    );
+    expect(
+      check(await call({ session: '45-1', language: ' FR ', keywords, query: 'marine' })),
+    ).toMatchObject({
+      bills: [{ billCode: 'S-6' }, { billCode: 'C-31' }],
+      appliedFilters: { titleContains: 'marine', language: 'fr', keywords },
+    });
+    expect(check(await call({ session: '45-1', keywords }))).toMatchObject({
+      total: 0,
+      notice: expect.stringContaining('language'),
+    });
+  });
+  it('keeps French session reads on the French route for local and indexed filters', async () => {
+    const french = 'https://www.parl.ca/legisinfo/fr/projets-de-loi/json?parlsession=45-1';
+    http.route({ match: french, respond: Response.json(rows) });
+    sponsor([['C-8']]);
+    for (const input of [
+      {},
+      { status: 'Historical synthetic stage' },
+      { billType: 'Historical synthetic type' },
+      { sponsor: 'synthetic-member' },
+    ]) {
+      const result = check(
+        await call({ session: '45-1', language: 'fr', keywords: ' ', ...input }),
+      );
+      expect(result).toMatchObject({
+        appliedFilters: { language: 'fr', keywords: null },
+        provenance: expect.arrayContaining([expect.objectContaining({ url: french })]),
+        total: Object.keys(input).length ? 1 : 4,
+      });
+    }
+  });
+  it('never takes the sponsor name from a dossier naming a different person', async () => {
+    http.route(
+      { match: `${listing()}&sponsor=58945`, respond: Response.json([rawBill('S-2')]) },
+      {
+        match: detail('S-2'),
+        respond: Response.json([
+          rawBill('S-2', { SponsorPersonId: 95498, SponsorPersonName: 'Marc Gold' }),
+        ]),
+      },
+    );
+    expect(check(await call({ session: '45-1', sponsorPersonId: '58945' }))).toMatchObject({
+      appliedFilters: { sponsorName: null },
+      notice: expect.stringContaining('name'),
+    });
+  });
+  it('propagates cancellation while reading an optional official name', async () => {
+    const caller = new AbortController();
+    http.route(
+      { match: `${listing()}&sponsor=95498`, respond: Response.json([rawBill('S-2')]) },
+      {
+        match: detail('S-2'),
+        respond: (request) =>
+          new Promise<Response>((_, reject) => {
+            request.signal.addEventListener('abort', () => reject(request.signal.reason), {
+              once: true,
+            });
+          }),
+      },
+    );
+    const outcome = runToolContract(
+      searchBillsTool,
+      { session: '45-1', sponsorPersonId: '95498' },
+      { context: { signal: caller.signal } },
+    );
+    await vi.advanceTimersByTimeAsync(600);
+    expect(http.calls.at(-1)?.request.url).toBe(detail('S-2'));
+    caller.abort();
+    await vi.advanceTimersByTimeAsync(0);
+    const result = await outcome;
+    expect(result.structuredContent).toMatchObject({
+      error: { code: JsonRpcErrorCode.RequestCancelled },
+    });
+    expect(JSON.stringify(result.content)).toMatch(/cancel/i);
+  });
+  it.each(['titleContains', 'query'])('matches Self-Government through %s', async (key) => {
+    feed([rawBill('C-11', { LongTitleEn: 'Self-Government Act' }), rawBill('C-12')]);
+    expect(check(await call({ session: '45-1', [key]: 'self government' }))).toMatchObject({
+      total: 1,
+      bills: [{ billCode: 'C-11' }],
+      appliedFilters: { titleContains: 'self government' },
+    });
+  });
+  it('validates against the whole session even when no keyword hits remain', async () => {
+    feed();
+    http.route({ match: `${listing()}&keywords=the`, respond: Response.json([]) });
+    expect(
+      check(
+        await call({
+          session: '45-1',
+          keywords: 'the',
+          status: 'Historical synthetic stage',
+          billType: 'Historical synthetic type',
+        }),
+      ),
+    ).toMatchObject({
+      total: 0,
+      notice: expect.stringContaining('common words'),
+    });
+    assertError(
+      await call({ session: '45-1', keywords: 'the', status: 'unknown' }),
+      'invalid_bill_filter',
+      JsonRpcErrorCode.ValidationError,
+      hint,
+    );
+  });
+  it('intersects the indexed sponsor across pages without reordering keyword results', async () => {
+    feed();
+    sponsor([['C-10'], ['S-20']]);
+    http.route({ match: `${listing()}&keywords=marine`, respond: Response.json(rows) });
+    expect(
+      check(await call({ session: '45-1', keywords: 'marine', sponsor: 'synthetic-member' })),
+    ).toMatchObject({
+      total: 2,
+      bills: [{ billCode: 'S-20' }, { billCode: 'C-10' }],
+      sponsorCoverage: 'openparliament_index',
+    });
+  });
+  it('pages official sponsor and keyword hits in cached feed order before and after exhaustion', async () => {
+    http.route(
+      { match: current, respond: Response.json([rawBill()]) },
+      {
+        match: `${listing()}&keywords=cybersecurity&sponsor=89449`,
+        respond: Response.json([rawBill('C-22'), rawBill('C-8')]),
+      },
+      {
+        match: detail('C-22'),
+        respond: Response.json([
+          rawBill('C-22', { SponsorPersonName: 'Gary Anandasangaree', SponsorPersonId: 89449 }),
+        ]),
+      },
+    );
+    for (const [offset, code, nextOffset] of [
+      [0, 'C-22', 1],
+      [1, 'C-8', null],
+      [2, null, null],
+    ] as const) {
+      const result = check(
+        await call({ keywords: 'cybersecurity', sponsorPersonId: ' 0089449 ', limit: 1, offset }),
+      );
+      expect(result).toMatchObject({
+        total: 2,
+        bills: code ? [{ billCode: code }] : [],
+        pagination: { nextOffset },
+        sponsorCoverage: 'official',
+        appliedFilters: {
+          sponsor: null,
+          sponsorPersonId: '89449',
+          sponsorName: 'Gary Anandasangaree',
+        },
+      });
+      if (!code) expect(result.notice).toContain('past the matching bills');
+      else expect(result).not.toHaveProperty('notice');
+    }
+    expect(http.calls).toHaveLength(4);
+  });
+  it('keeps a Senator on official results and avoids a false empty-sponsor diagnosis', async () => {
+    http.route(
+      {
+        match: `${listing()}&sponsor=58945`,
+        respond: Response.json([rawBill('S-235'), rawBill('S-221')]),
+      },
+      {
+        match: detail('S-235'),
+        respond: Response.json([
+          rawBill('S-235', { SponsorPersonId: 58945, SponsorPersonName: 'Salma Ataullahjan' }),
+        ]),
+      },
+    );
+    const input = { session: '45-1', sponsorPersonId: '58945', sponsor: '  ' };
+    expect(check(await call(input))).toMatchObject({
+      sponsorCoverage: 'official',
+      appliedFilters: { sponsorName: 'Salma Ataullahjan' },
+      bills: [{ billCode: 'S-221' }, { billCode: 'S-235' }],
+    });
+    const empty = check(await call({ ...input, billCode: 'S-1' }));
+    expect(empty.total).toBe(0);
+    expect(empty.notice).not.toContain('unknown');
+    expect(empty.notice).toContain('broaden or remove a filter');
+    expect(empty.notice).not.toMatch(/titleContains|status|billType/);
+  });
+  it.each(['0', '99999999', '99999999999999999999'])(
+    'retains %s as an official filter on an empty feed',
+    async (sponsorPersonId) => {
+      http.route({ match: `${listing()}&sponsor=${sponsorPersonId}`, respond: Response.json([]) });
+      expect(check(await call({ session: '45-1', sponsorPersonId }))).toMatchObject({
+        total: 0,
+        sponsorCoverage: 'official',
+        appliedFilters: { sponsorPersonId, sponsorName: null },
+        notice: expect.stringContaining('unknown'),
+      });
+    },
+  );
+  it('rejects conflicting sponsor inputs before session resolution', async () => {
+    const result = await call({ sponsorPersonId: '58945', sponsor: 'synthetic-member' });
+    assertError(
+      result,
+      'invalid_bill_filter',
+      JsonRpcErrorCode.ValidationError,
+      'Use sponsorPersonId for an official ID or sponsor for a profile, but send only one.',
+    );
+    assertFilterRejection(result, {
+      field: 'sponsorPersonId',
+      rejected: '58945',
+      shape: 'sponsor',
+    });
+    expect(http.calls).toHaveLength(0);
+  });
+  it.each([{ sponsorPersonId: 'S-1' }, { language: 'es' }])(
+    'refuses malformed %j before I/O',
+    async (input) => {
+      const result = await call(input);
+      expect(result.structuredContent).toMatchObject({
+        error: { data: { reason: 'invalid_arguments' } },
+      });
+      expect(JSON.stringify(result.content)).toContain(Object.keys(input)[0]);
+      expect(http.calls).toHaveLength(0);
+    },
+  );
+  it.each([400, 401, 403, 404, 422, 429, 503])(
+    'preserves official results when the optional name lookup returns %i',
+    async (status) => {
+      http.route(
+        { match: `${listing()}&sponsor=95498`, respond: Response.json([rawBill('S-2')]) },
+        { match: detail('S-2'), respond: () => new Response('', { status }) },
+      );
+      expect(check(await call({ session: '45-1', sponsorPersonId: '95498' }))).toMatchObject({
+        total: 1,
+        appliedFilters: { sponsorName: null },
+        notice: expect.stringContaining('name'),
+      });
+    },
+  );
   it('resolves current from the source and sorts numbers numerically before paginating', async () => {
     http.route({ match: current, respond: Response.json([rawBill()]) });
     feed();
@@ -378,6 +641,9 @@ describe('canparl_search_bills production contract', () => {
       billType: '',
       status: ' ',
       sponsor: '',
+      sponsorPersonId: ' ',
+      keywords: ' ',
+      language: '',
     });
     check(blanks);
     expect(blanks.structuredContent).toMatchObject({ total: 4 });
@@ -821,7 +1087,7 @@ describe('canparl_search_bills production contract', () => {
     assertFilterRejection(result, {
       field: 'session',
       rejected: '46-1',
-      allowed: ['45-1', '35-2'],
+      allowed: ['45-1', '35-2', '44-1', '35-1', '39-2'],
       shape: 'Expected a session in the official bill session index',
     });
     expect(http.calls).toHaveLength(1);
@@ -851,7 +1117,7 @@ describe('canparl_search_bills production contract', () => {
       await call({ session: '45-1', sponsor: 'synthetic-member' }),
       'sponsor_not_found',
       JsonRpcErrorCode.NotFound,
-      'Call canparl_search_members with includeFormer true and a surname or full name, then pass a returned slug as sponsor.',
+      'Pass an official MP or Senator ID as sponsorPersonId instead of sponsor. For an OpenParliament profile, call canparl_search_members with includeFormer true and a surname or full name, then pass a returned slug as sponsor.',
     );
     expect(http.calls.some((c) => new URL(c.request.url).pathname === '/bills/')).toBe(false);
   });
@@ -1039,6 +1305,7 @@ describe('canparl_search_bills sponsor identity', () => {
   function contract(result: Awaited<ReturnType<typeof call>>) {
     expect(result.isError).not.toBe(true);
     const structured = result.structuredContent as Record<string, unknown>;
+    warmBun(result.content.filter((block) => block.type === 'text').map((block) => block.text));
     const body = searchBillsTool.output.parse(structured);
     assertDomainParity(body, searchBillsTool.format!(body));
     assertDomainParity(body, [result.content[0]!]);
@@ -1052,25 +1319,77 @@ describe('canparl_search_bills sponsor identity', () => {
   const everyone = () =>
     http.route({ match: everyoneUrl, respond: new Response(realRoster('all')) });
 
+  const official = (personId: string, codes: string[]) =>
+    http.route({
+      match: `${listing()}&sponsor=${personId}`,
+      respond: Response.json(codes.map((code) => rawBill(code))),
+    });
+  it('checks the session before a named lookup without downloading unfiltered bills, even when name verification fails', async () => {
+    politician(river, { other_info: { parl_mp_id: ['2897'] } });
+    official('2897', ['C-10', 'C-2']);
+    http.route({ match: detail('C-10'), respond: new Response('', { status: 422 }) });
+    expect(contract(await call({ sponsor: 'river-example' }))).toMatchObject({
+      bills: [{ billCode: 'C-2' }, { billCode: 'C-10' }],
+      sponsorCoverage: 'official',
+      appliedFilters: { sponsorName: null, sponsorPersonId: '2897' },
+      notice: expect.stringContaining('name'),
+    });
+    expect(urls()).toEqual([
+      'https://www.parl.ca/legisinfo/en/bills',
+      `${api}${river}`,
+      `${listing()}&sponsor=2897`,
+      detail('C-10'),
+    ]);
+  });
+  it('distinguishes the same verified profile reached by name and by current ID', async () => {
+    roster(2897);
+    candidates([river]);
+    politician(river, { other_info: { parl_mp_id: ['2897'] } });
+    official('2897', ['C-10']);
+    http.route({
+      match: detail('C-10'),
+      respond: Response.json([
+        rawBill('C-10', { SponsorPersonId: 2897, SponsorPersonName: 'R. Example' }),
+      ]),
+    });
+    for (const [sponsor, sponsorName] of [
+      ['river-example', 'R. Example'],
+      ['2897', 'River Example'],
+    ]) {
+      expect(contract(await call({ sponsor }))).toMatchObject({
+        bills: [{ billCode: 'C-10' }],
+        sponsorCoverage: 'official',
+        appliedFilters: { sponsor: 'river-example', sponsorName, sponsorPersonId: '2897' },
+      });
+    }
+    expect(urls().filter((url) => url.includes('&sponsor='))).toEqual([
+      `${listing()}&sponsor=2897`,
+    ]);
+    expect(urls().filter((url) => url === detail('C-10'))).toHaveLength(1);
+  });
   it('filters by the verified profile when sponsor is a current personId', async () => {
     roster(2897);
     candidates([river]);
     politician(river, { other_info: { parl_mp_id: ['2897'] } });
     politician('/politicians/2897/', { name: 'Unrelated Candidate' });
-    indexed(river, [['C-10', 'S-20']]);
+    official('2897', ['S-20', 'C-10']);
     const data = contract(await call({ sponsor: ' 2897 ' }));
     expect(data).toMatchObject({
       total: 2,
       bills: [{ billCode: 'C-10' }, { billCode: 'S-20' }],
-      sponsorCoverage: 'openparliament_index',
-      appliedFilters: { sponsor: 'river-example', sponsorName: 'River Example' },
+      sponsorCoverage: 'official',
+      appliedFilters: {
+        sponsor: 'river-example',
+        sponsorName: 'River Example',
+        sponsorPersonId: '2897',
+      },
     });
     expect(urls().filter((url) => new URL(url).origin === api || url === rosterUrl)).toEqual([
       rosterUrl,
       namePage,
       `${api}${river}`,
-      `${api}/bills/?limit=100&offset=0&sponsor_politician=%2Fpoliticians%2Friver-example%2F&session=45-1`,
     ]);
+    expect(urls()).toContain(`${listing()}&sponsor=2897`);
   });
   it('resolves Judy Sgro through the surname fallback for sponsor personId 1787', async () => {
     const judy = '/politicians/judy-sgro/';
@@ -1104,19 +1423,19 @@ describe('canparl_search_bills sponsor identity', () => {
       name: 'Judy Sgro',
       other_info: { parl_mp_id: ['1787'], alternate_name: ['judy a. sgro'] },
     });
-    indexed(judy, [['C-10']]);
+    official('1787', ['C-10']);
     expect(contract(await call({ sponsor: '1787' }))).toMatchObject({
       total: 1,
       bills: [{ billCode: 'C-10' }],
-      appliedFilters: { sponsor: 'judy-sgro', sponsorName: 'Judy Sgro' },
+      appliedFilters: { sponsor: 'judy-sgro', sponsorName: 'Judy A. Sgro' },
     });
     expect(urls().filter((url) => new URL(url).origin === api || url === rosterUrl)).toEqual([
       rosterUrl,
       exact,
       surname,
       `${api}${judy}`,
-      `${api}/bills/?limit=100&offset=0&sponsor_politician=%2Fpoliticians%2Fjudy-sgro%2F&session=45-1`,
     ]);
+    expect(urls()).toContain(`${listing()}&sponsor=1787`);
   });
   it.each(['/politicians/2897/', 'https://openparliament.ca/politicians/2897/'])(
     'reads sponsor %j, holding a current personId, through the verified crosswalk',
@@ -1124,7 +1443,7 @@ describe('canparl_search_bills sponsor identity', () => {
       roster(2897);
       candidates([river]);
       politician(river, { other_info: { parl_mp_id: ['2897'] } });
-      indexed(river, [['C-10']]);
+      official('2897', ['C-10']);
       expect(contract(await call({ sponsor }))).toMatchObject({
         total: 1,
         appliedFilters: { sponsor: 'river-example', sponsorName: 'River Example' },
@@ -1133,13 +1452,13 @@ describe('canparl_search_bills sponsor identity', () => {
         rosterUrl,
         namePage,
         `${api}${river}`,
-        `${api}/bills/?limit=100&offset=0&sponsor_politician=%2Fpoliticians%2Friver-example%2F&session=45-1`,
       ]);
+      expect(urls()).toContain(`${listing()}&sponsor=2897`);
     },
   );
   it('describes how sponsor reads a current personId', () => {
     expect(searchBillsTool.input.shape.sponsor.description).toBe(
-      "MP OpenParliament slug or politician path/HTTPS URL (member.slug from canparl_get_member, or an includeFormer canparl_search_members row), or a current MP's official personId; Senators are not indexed. A digit-only value equal to a current personId, or its /politicians/<digits>/ path or profile URL, is read as that personId. Any other digit-only value is an OpenParliament ID; a notice names the former MP whose personId it also is.",
+      "MP OpenParliament slug, /politicians/ path or HTTPS profile URL, or a current MP's official personId. Digits in any form resolve as a current personId first, otherwise as an indexed OpenParliament ID with a notice for former-MP collisions. Current personIds and named profiles with one official ID use LEGISinfo. For a Senator or former MP's official ID, use sponsorPersonId instead.",
     );
   });
   it('fails with the source failure, not sponsor_not_found, when the current-list read is unavailable', async () => {
@@ -1216,17 +1535,17 @@ describe('canparl_search_bills sponsor identity', () => {
     http.route({ match: rosterUrl, respond: () => new Response(realCrosswalkRoster()) });
     http.route({ match: currentListUrl, respond: () => Response.json(realCurrentList()) });
     const sequence = routeCapturedMember(http, '123418');
-    indexed('/politicians/amanpreet-gill/', [['C-10']]);
+    official('123418', ['C-10']);
     expect(contract(await call({ sponsor: '123418' }))).toMatchObject({
       total: 1,
       bills: [{ billCode: 'C-10' }],
-      appliedFilters: { sponsor: 'amanpreet-gill', sponsorName: 'Amanpreet S. Gill' },
+      appliedFilters: { sponsor: 'amanpreet-gill', sponsorName: 'Amanpreet Gill' },
     });
     expect(urls().filter((url) => new URL(url).origin === api || url === rosterUrl)).toEqual([
       rosterUrl,
       ...sequence,
-      `${api}/bills/?limit=100&offset=0&sponsor_politician=%2Fpoliticians%2Famanpreet-gill%2F&session=45-1`,
     ]);
+    expect(urls()).toContain(`${listing()}&sponsor=123418`);
   });
   it('filters by a sponsor profile whose links are relative or protocol-relative', async () => {
     politician(river, {
@@ -1257,6 +1576,41 @@ describe('canparl_search_bills sponsor identity', () => {
         .slice(0, 2),
     ).toEqual([rosterUrl, `${api}/politicians/5724/`]);
     expect(data.notice).not.toContain('former MP');
+  });
+  it('keeps a numeric slug on the index even when the profile supplies one official ID', async () => {
+    roster(1);
+    http.route({
+      match: everyoneUrl,
+      respond: new Response(
+        collection('ArrayOfMemberOfParliament', 'MemberOfParliament', [
+          rawPerson(184, {
+            PersonOfficialFirstName: 'Gilbert',
+            PersonOfficialLastName: 'Normand',
+            ToDateTime: '2004-05-23',
+          }),
+        ]),
+      ),
+    });
+    politician('/politicians/184/', {
+      name: 'Diane Marleau',
+      other_info: { parl_mp_id: ['1013'] },
+    });
+    indexed('/politicians/184/', [['C-10']]);
+    const data = contract(await call({ sponsor: '184' }));
+    expect(data).toMatchObject({
+      bills: [{ billCode: 'C-10' }],
+      sponsorCoverage: 'openparliament_index',
+      appliedFilters: { sponsor: '184', sponsorName: 'Diane Marleau' },
+    });
+    expect(data.notice).toContain('Gilbert Normand');
+  });
+  it('keeps a named profile with ambiguous official IDs on the index', async () => {
+    politician(river, { other_info: { parl_mp_id: ['2897', '1013'] } });
+    indexed(river, [['C-10']]);
+    expect(contract(await call({ sponsor: 'river-example' }))).toMatchObject({
+      bills: [{ billCode: 'C-10' }],
+      sponsorCoverage: 'openparliament_index',
+    });
   });
   it('fails sponsor_not_found when a numeric sponsor answers with another canonical profile', async () => {
     roster(1);
@@ -1292,12 +1646,12 @@ describe('canparl_search_bills sponsor identity', () => {
         provenance: expect.arrayContaining([expect.objectContaining({ url: everyoneUrl })]),
       });
       expect(data.notice).toBe(
-        `1463 was read as OpenParliament's Wendy Walker; it is also the official personId of former MP Jim Abbott. For that member, call canparl_get_member with personId 1463 and pass its member.slug as sponsor; a null member.slug means OpenParliament holds no verified profile. ${clamp}No bills matched the applied filters; remove titleContains, status, or billType and retry canparl_search_bills. Sponsor coverage is limited to OpenParliament's index, which may lag and does not index Senators as politicians; use canparl_search_bills without sponsor and canparl_get_bill to check official sponsors.`,
+        `1463 was read as OpenParliament's Wendy Walker; it is also the official personId of former MP Jim Abbott. For that member, pass 1463 as sponsorPersonId instead of sponsor. ${clamp}No bills matched the applied filters. Try a different session, or broaden or remove a filter and retry canparl_search_bills. Sponsor coverage is limited to OpenParliament's index, which may lag and does not index Senators as politicians. For an official ID use sponsorPersonId instead of sponsor.`,
       );
       expectExact(trailerFields(result.content.slice(1)).notice, data.notice);
     },
   );
-  it('routes a numeric sponsor holding no profile but a former personId to canparl_get_member', async () => {
+  it('routes a numeric sponsor holding no profile but a former personId to sponsorPersonId', async () => {
     roster(1);
     everyone();
     http.route({
@@ -1308,7 +1662,7 @@ describe('canparl_search_bills sponsor identity', () => {
       await call({ sponsor: '1463' }),
       'sponsor_not_found',
       JsonRpcErrorCode.NotFound,
-      "The sponsor value matches no OpenParliament profile, but its digits are a former MP's official personId; call canparl_get_member with those digits as personId and pass its member.slug as sponsor; a null member.slug means OpenParliament holds no verified profile.",
+      "The sponsor value matches no OpenParliament profile, but its digits are a former MP's official personId. Pass those digits as sponsorPersonId instead of sponsor.",
     );
     expect(
       urls().filter((url) => new URL(url).origin === api || url.startsWith(rosterUrl)),
@@ -1341,16 +1695,13 @@ describe('canparl_search_bills sponsor identity', () => {
       expect.arrayContaining([expect.objectContaining({ url: everyoneUrl, cached: true })]),
     );
   });
-  it('completes the cold maximum 14 OpenParliament operations for a current personId sponsor', async () => {
+  it('uses 4 OpenParliament operations followed by the official feed for a current personId sponsor', async () => {
     roster(2897);
     const paths = [0, 1, 2].map((i) => `/politicians/candidate-${i}/`);
     candidates(paths);
     for (const [i, path] of paths.entries())
       politician(path, { other_info: { parl_mp_id: [i === 2 ? '2897' : '99'] } });
-    indexed(
-      paths[2]!,
-      Array.from({ length: 10 }, (_, page) => [page === 9 ? 'C-10' : `C-${1000 + page}`]),
-    );
+    official('2897', ['C-10']);
     const pending = runToolContract(searchBillsTool, { session: '45-1', sponsor: '2897' });
     await vi.advanceTimersByTimeAsync(44_000);
     const data = contract(await pending);
@@ -1359,9 +1710,10 @@ describe('canparl_search_bills sponsor identity', () => {
       bills: [{ billCode: 'C-10' }],
       appliedFilters: { sponsor: 'candidate-2', sponsorName: 'River Example' },
     });
-    expect(urls().filter((url) => new URL(url).origin === api)).toHaveLength(14);
+    expect(urls().filter((url) => new URL(url).origin === api)).toHaveLength(4);
+    expect(urls().at(-1)).toBe(`${listing()}&sponsor=2897`);
   });
-  it('completes the cold maximum 20 OpenParliament operations for a sponsor verified on the current list', async () => {
+  it('uses 10 OpenParliament operations followed by the official feed for a sponsor verified on the current list', async () => {
     http.route({
       match: rosterUrl,
       respond: new Response(
@@ -1407,18 +1759,16 @@ describe('canparl_search_bills sponsor identity', () => {
     });
     for (const [i, path] of paths.entries())
       politician(path, { other_info: { parl_mp_id: [i === 5 ? '2897' : '99'] } });
-    indexed(
-      paths[5]!,
-      Array.from({ length: 10 }, (_, page) => [page === 9 ? 'C-10' : `C-${1000 + page}`]),
-    );
+    official('2897', ['C-10']);
     const pending = runToolContract(searchBillsTool, { session: '45-1', sponsor: '2897' });
     await vi.advanceTimersByTimeAsync(44_000);
     const data = contract(await pending);
     expect(data).toMatchObject({
       total: 1,
       bills: [{ billCode: 'C-10' }],
-      appliedFilters: { sponsor: 'candidate-5', sponsorName: 'River Example' },
+      appliedFilters: { sponsor: 'candidate-5', sponsorName: 'River Éxample' },
     });
-    expect(urls().filter((url) => new URL(url).origin === api)).toHaveLength(20);
+    expect(urls().filter((url) => new URL(url).origin === api)).toHaveLength(10);
+    expect(urls().at(-1)).toBe(`${listing()}&sponsor=2897`);
   });
 });

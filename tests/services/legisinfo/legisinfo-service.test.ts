@@ -167,6 +167,62 @@ describe('LegisinfoService network contract', () => {
     expect((await settle(service.resolveSession(undefined, budget))).data).toBe('45-1');
     expect(http.calls.map((c) => c.request.url)).toEqual([current]);
   });
+  it('isolates the session, sponsor, keywords and language by the encoded feed URL', async () => {
+    sessions();
+    const keywords = '"a+&sponsor=1# ?" OR é';
+    const encoded = 'keywords=%22a%2B%26sponsor%3D1%23+%3F%22+OR+%C3%A9';
+    const french = `${origin}/legisinfo/fr/projets-de-loi/json?parlsession=45-1&${encoded}`;
+    const urls = [
+      listing,
+      `${listing}&${encoded}`,
+      french,
+      `${french}&sponsor=58945`,
+      `${french}&sponsor=95498`,
+    ];
+    for (const [i, match] of urls.entries()) {
+      http.route({
+        match,
+        respond: Response.json([{ ...bill, NumberCode: `C-${i + 1}` }]),
+      });
+    }
+    const queries = [
+      {},
+      { keywords },
+      { keywords, language: 'fr' },
+      { keywords, language: 'fr', sponsorPersonId: '58945' },
+      { keywords, language: 'fr', sponsorPersonId: '95498' },
+    ] as const;
+    await settle(service.getSessions(budget));
+    const reads = queries.map((query) => service.listBills('45-1', budget, query));
+    const results = await settle(Promise.all(reads));
+    expect(results.map((r) => r.data[0]?.billCode)).toEqual(['C-1', 'C-2', 'C-3', 'C-4', 'C-5']);
+    for (const [i, query] of queries.entries()) {
+      const hit = await service.listBills('45-1', budget, query);
+      expect(hit.provenance.at(-1)).toEqual({
+        ...results[i]!.provenance.at(-1),
+        url: urls[i],
+        cached: true,
+      });
+    }
+    expect(http.calls.map((c) => c.request.url).sort()).toEqual([picker, ...urls].sort());
+  });
+  it.each([{ rows: [bill, bill] }, { rows: [{ ...bill, SessionNumber: 2 }] }])(
+    'validates filtered identities and retries a later read after rejection',
+    async ({ rows }) => {
+      sessions();
+      const match = `${listing}&keywords=read&sponsor=58945`;
+      http.route(
+        { match, once: true, respond: Response.json(rows) },
+        { match, respond: Response.json([]) },
+      );
+      const read = () =>
+        service.listBills('45-1', budget, { keywords: 'read', sponsorPersonId: '58945' });
+      await expect(settle(read())).rejects.toMatchObject({
+        data: { reason: 'upstream_response_invalid' },
+      });
+      expect((await settle(read())).data).toEqual([]);
+    },
+  );
   it('isolates cached reading dates without fetching a dossier', async () => {
     sessions();
     http.route({

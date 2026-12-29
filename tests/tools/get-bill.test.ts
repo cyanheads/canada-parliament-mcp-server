@@ -551,7 +551,14 @@ describe('canparl_get_bill production contract', () => {
         provenance: expect.any(Array),
         [parent]: child === undefined ? value : { [child]: value },
         pagination: { section, offset: 0, limit: 20, total: null, nextOffset: null },
-        ...(value === null ? { disclosure: 'Section is unavailable in the official source.' } : {}),
+        ...(parent === 'summary'
+          ? {
+              legislativeSummaryUrl: null,
+              disclosure: `LEGISinfo has no short summary in ${child === 'en' ? 'English' : 'French'}. For the summary printed in the bill, if available, call canparl_get_bill_text with the same session and billCode, segment: "introduction" and language: "${child}".`,
+            }
+          : value === null
+            ? { disclosure: 'Section is unavailable in the official source.' }
+            : {}),
       });
     },
   );
@@ -795,6 +802,7 @@ describe('canparl_get_bill production contract', () => {
         bill: expect.objectContaining({ session: '45-1', billCode: 'C-901' }),
         provenance: expect.any(Array),
         ...sparseDossier(),
+        legislativeSummaryUrl: null,
       }),
     ],
     [
@@ -993,6 +1001,7 @@ describe('canparl_get_bill production contract', () => {
         url: `https://www.parl.ca/DocumentViewer/en/${id}`,
       })),
       statute: { year: 2026, chapter: 'A-1.2', citation: 'S.C. 2026, c. A-1.2' },
+      legislativeSummaryUrl: null,
       summary: { en: 'First line.\n\n1 & [two]', fr: null },
       notes: {
         en: 'Refer to the committee (https://sencanada.ca/en/committees/nffn/45-1).',
@@ -1277,6 +1286,56 @@ describe('canparl_get_bill production contract', () => {
       fr: 'Le Sénat a adopté la motion suivante le 14 décembre 2021 : \n\nQue, nonobstant toute disposition du Règlement :\n\n',
     });
   });
+  it.each([false, true])(
+    'links the full Library summary with missing short texts (outline %s)',
+    async (outline) => {
+      http.route({
+        match: detail('S-11'),
+        respond: Response.json([
+          rawBill('S-11', {
+            IsFullLegislativeSummaryAvailable: true,
+            ShortLegislativeSummaryEn: '<p> </p>',
+            NotesFr: outline ? 'x'.repeat(25_000) : null,
+          }),
+        ]),
+      });
+      const bill = { session: '45-1', billCode: 's11' };
+      const links = {
+        en: 'https://loppublicservices.parl.ca/PublicWebsiteProxy/Publication/GoToLS?billNumber=S-11&lang=en_CA&parlSession=451',
+        fr: 'https://loppublicservices.parl.ca/PublicWebsiteProxy/Publication/GoToLS?billNumber=S-11&lang=fr_CA&parlSession=451',
+      };
+      const result = check(await call(bill));
+      expect(result.kind).toBe(outline ? 'outline' : undefined);
+      expect(result.legislativeSummaryUrl).toEqual(links);
+      for (const language of ['en', 'fr']) {
+        const page = check(await call({ ...bill, section: `summary.${language}` }));
+        expect(page.summary).toEqual({ [language]: null });
+        expect(page.legislativeSummaryUrl).toEqual(links);
+        expect(page.disclosure).toContain('legislativeSummaryUrl');
+        expect(page.disclosure).toContain('canparl_get_bill_text');
+        expect(page.disclosure).toContain(`language: "${language}"`);
+      }
+      expect(http.calls).toHaveLength(2);
+    },
+  );
+  it('selects only the requested short summary even when a separate Library summary exists', async () => {
+    http.route({
+      match: detail(),
+      respond: Response.json([
+        rawBill('C-901', {
+          IsFullLegislativeSummaryAvailable: true,
+          ShortLegislativeSummaryEn: '<p>Short text</p>',
+        }),
+      ]),
+    });
+    const bill = { session: '45-1', billCode: 'C-901' };
+    const page = check(await call({ ...bill, section: 'summary.en' }));
+    expect(page.summary).toEqual({ en: 'Short text' });
+    expect(page.legislativeSummaryUrl?.en).toContain('billNumber=C-901&lang=en_CA&parlSession=451');
+    expect(page).not.toHaveProperty('disclosure');
+    expect(check(await call({ ...bill, section: 'summary.fr' })).summary).toEqual({ fr: null });
+    expect(http.calls).toHaveLength(2);
+  });
   it('joins summary table cells with " | ", one row per paragraph, on both surfaces', async () => {
     http.route({
       match: detail(),
@@ -1504,6 +1563,7 @@ describe('canparl_get_bill production contract', () => {
         'bill',
         'sponsor',
         'statute',
+        'legislativeSummaryUrl',
         'milestones',
         'reinstatement',
         'provenance',
@@ -1548,6 +1608,7 @@ describe('canparl_get_bill production contract', () => {
       bill: parsed.bill,
       provenance: expect.any(Array),
       summary: { en: parsed.summary.en },
+      legislativeSummaryUrl: null,
       pagination: { section: 'summary.en', offset: 0, limit: 20, total: null, nextOffset: null },
     });
     expect(parsed.summary.en?.length).toBeGreaterThan(28_000);

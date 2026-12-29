@@ -460,6 +460,8 @@ export function parseBillDossier(
   const from = reinstatementLink(row, index, -1);
   const as = reinstatementLink(row, index, 1);
   if (from === undefined || as === undefined) invalidResponse();
+  const summaryUrl = (language: 'en' | 'fr') =>
+    `https://loppublicservices.parl.ca/PublicWebsiteProxy/Publication/GoToLS?billNumber=${billCode}&lang=${language}_CA&parlSession=${session.replaceAll('-', '')}`;
   return {
     bill: parseBillSummary(row, 'dossier'),
     sponsor: {
@@ -519,6 +521,10 @@ export function parseBillDossier(
     statute:
       year !== null && chapter !== null
         ? { year, chapter, citation: `S.C. ${year}, c. ${chapter}` }
+        : null,
+    legislativeSummaryUrl:
+      row.IsFullLegislativeSummaryAvailable === true
+        ? { en: summaryUrl('en'), fr: summaryUrl('fr') }
         : null,
     summary: bilingualHtml(row, 'ShortLegislativeSummary'),
     notes: bilingualHtml(row, 'Notes'),

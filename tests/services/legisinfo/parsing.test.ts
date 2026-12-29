@@ -703,6 +703,21 @@ describe.each(['UTC', 'America/Toronto'])('Ottawa clock conversion with the host
 });
 
 describe('dossier summary, notes, web references, and reading milestones', () => {
+  it('keeps the split-bill suffix in both Library summary links', () => {
+    expect(real('37-1-c-15a').legislativeSummaryUrl).toEqual({
+      en: 'https://loppublicservices.parl.ca/PublicWebsiteProxy/Publication/GoToLS?billNumber=C-15A&lang=en_CA&parlSession=371',
+      fr: 'https://loppublicservices.parl.ca/PublicWebsiteProxy/Publication/GoToLS?billNumber=C-15A&lang=fr_CA&parlSession=371',
+    });
+  });
+  it.each([
+    {},
+    { IsFullLegislativeSummaryAvailable: false },
+    { IsFullLegislativeSummaryAvailable: null },
+  ])('does not infer a Library link from the short text with flag %j', (flag) => {
+    const result = dossier({ ...identity, ...flag, ShortLegislativeSummaryEn: 'Short text' });
+    expect(result.legislativeSummaryUrl).toBeNull();
+    expect(result.summary.en).toBe('Short text');
+  });
   it('surfaces the sponsor title, all six reading milestones, and every web reference of 45-1 C-15', () => {
     const row = realRow('45-1-c-15');
     const result = real('45-1-c-15');

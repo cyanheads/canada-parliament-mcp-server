@@ -644,7 +644,7 @@ describe('former-member disclosure', () => {
       "192 was read as OpenParliament's River Example; it is also the official personId of former MP Denis Coderre. For that member, call canparl_get_member with personId 192 and pass its member.slug as politician; a null member.slug means OpenParliament holds no verified profile.",
     );
     expect(formerMemberNotice('192', answered, former, 'sponsor')).toBe(
-      "192 was read as OpenParliament's River Example; it is also the official personId of former MP Denis Coderre. For that member, call canparl_get_member with personId 192 and pass its member.slug as sponsor; a null member.slug means OpenParliament holds no verified profile.",
+      "192 was read as OpenParliament's River Example; it is also the official personId of former MP Denis Coderre. For that member, pass 192 as sponsorPersonId instead of sponsor.",
     );
     expect(formerMemberNotice('192', answered, former, 'slug')).toBe(
       "192 was read as OpenParliament's River Example; it is also the official personId of former MP Denis Coderre. For that member, call canparl_get_member with personId 192.",
@@ -655,7 +655,7 @@ describe('former-member disclosure', () => {
       },
     });
     expect(formerMemberRecovery('sponsor').recovery.hint).toBe(
-      "The sponsor value matches no OpenParliament profile, but its digits are a former MP's official personId; call canparl_get_member with those digits as personId and pass its member.slug as sponsor; a null member.slug means OpenParliament holds no verified profile.",
+      "The sponsor value matches no OpenParliament profile, but its digits are a former MP's official personId. Pass those digits as sponsorPersonId instead of sponsor.",
     );
     expect(formerMemberRecovery('slug').recovery.hint).toBe(
       "The slug value matches no OpenParliament profile, but its digits are a former MP's official personId; call canparl_get_member with those digits as personId.",
