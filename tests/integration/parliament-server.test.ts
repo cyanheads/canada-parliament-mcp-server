@@ -255,6 +255,7 @@ describe.each([
       ['canparl_search_bills', ['activityTo'], '^\\s*(?:[0-9]{4}-[0-9]{2}-[0-9]{2}\\s*)?$'],
       ['canparl_search_votes', ['dateFrom'], '^\\s*(?:[0-9]{4}-[0-9]{2}-[0-9]{2}\\s*)?$'],
       ['canparl_get_vote', ['personId'], '^\\s*(?:[0-9]+\\s*)?$'],
+      ['canparl_search_bills', ['sponsorPersonId'], '^\\s*(?:[0-9]+\\s*)?$'],
       ['canparl_list_reference', ['session'], '^\\s*(?:[0-9]+-[0-9]+\\s*)?$'],
       ['canparl_search_speeches', ['billDebated', 'session'], '^\\s*[0-9]+-[0-9]+\\s*$'],
       ['canparl_get_member', ['votesBillCode'], `^\\s*(?:${bill}\\s*)?$`],
@@ -384,6 +385,10 @@ describe.each([
     expect(dossier.structuredContent).toMatchObject({
       bill: { sessionOngoing: true },
       sponsor: { name: 'River Example', personId: '99001' },
+      legislativeSummaryUrl: {
+        en: 'https://loppublicservices.parl.ca/PublicWebsiteProxy/Publication/GoToLS?billNumber=C-901&lang=en_CA&parlSession=451',
+        fr: 'https://loppublicservices.parl.ca/PublicWebsiteProxy/Publication/GoToLS?billNumber=C-901&lang=fr_CA&parlSession=451',
+      },
       stages: {
         house: [
           {
@@ -402,6 +407,20 @@ describe.each([
       '99001',
     ])
       expect(text(dossier)).toContain(leaf);
+
+    const related = await call('canparl_search_bills', {
+      session: bills[0]!.session,
+      sponsorPersonId: (dossier.structuredContent.sponsor as { personId: string }).personId,
+      keywords: 'mer',
+      language: 'FR',
+      query: 'marine-act',
+    });
+    expect(related.structuredContent).toMatchObject({
+      total: 1,
+      bills: [{ billCode: 'C-901' }],
+      sponsorCoverage: 'official',
+      appliedFilters: { language: 'fr', titleContains: 'marine-act', sponsorPersonId: '99001' },
+    });
 
     for (const args of [{ titleContains: 'No such synthetic title' }, { offset: 99 }]) {
       const empty = await call('canparl_search_bills', { session: '45-1', ...args });
@@ -446,7 +465,7 @@ describe.each([
           JSON.parse(line) as { matched: boolean; url: string; method: string; report?: unknown },
       );
     expect(requests.every((entry) => entry.matched)).toBe(true);
-    expect(requests.filter((entry) => entry.report === undefined)).toHaveLength(6);
+    expect(requests.filter((entry) => entry.report === undefined)).toHaveLength(7);
     const reports = requests.filter((entry) => entry.report !== undefined);
     expect(reports).toHaveLength(sendsReport ? 1 : 0);
     if (sendsReport) {

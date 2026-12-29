@@ -21,6 +21,10 @@ const routes = new Map<string, () => Response>([
   [`${root}/bills/json`, () => Response.json([bill('C-901')])],
   [`${root}/bills/json?parlsession=45-1`, () => Response.json([bill('C-901'), bill('C-902')])],
   [
+    'https://www.parl.ca/legisinfo/fr/projets-de-loi/json?parlsession=45-1&keywords=mer&sponsor=99001',
+    () => Response.json([bill('C-901')]),
+  ],
+  [
     `${root}/bill/45-1/c-901/json`,
     () =>
       Response.json([
@@ -28,6 +32,7 @@ const routes = new Map<string, () => Response>([
           ...bill('C-901'),
           SponsorPersonName: 'River Example',
           SponsorPersonId: 99001,
+          IsFullLegislativeSummaryAvailable: true,
           BillStages: {
             HouseBillStages: [
               {
