@@ -623,6 +623,14 @@ describe('accent-, dash-, quote-, and whitespace-insensitive substring filters',
     ['an unaccented name', 'Mélanie Joly', 'Melanie Joly'],
     ['an unaccented riding', 'Beauséjour', 'Beausejour'],
     ['a hyphen for an em dash', 'Regina—Lewvan', 'Regina-Lewvan'],
+    ['a spaced riding', 'Rosemont—La Petite-Patrie', 'Rosemont La Petite Patrie'],
+    ['a literal left edge', 'Rosemont—La Petite-Patrie', '-La Petite Patrie'],
+    ['a literal right edge', 'Rosemont—La Petite-Patrie', 'Rosemont La Petite-'],
+    ['a space in the source', 'Rosemont—La Petite-Patrie', '-La-Petite-Patrie'],
+    ['both edges after a miss', 'a b c d—a—b c—d', '-b-c-'],
+    ['mixed separators', 'ÉCOLE  — -\n123', 'ecole 123'],
+    ['astral letters and digits', '𐐀—９', '𐐀 ９'],
+    ['mixed punctuation', 'No. (C-) Bill C‑4', '(C-) Bill C 4'],
     ['an unaccented title word', "Loi sur l'unité de l'économie canadienne", 'economie'],
     ['a curly apostrophe for a straight one', "Loi sur l'unité", 'Loi sur l’unité'],
     ['a straight apostrophe for a curly one', 'Canada’s', "Canada's"],
@@ -661,6 +669,11 @@ describe('accent-, dash-, quote-, and whitespace-insensitive substring filters',
     ['an apostrophe for an ʻokina or a modifier prime', 'Hawaiʻi Canadaʹs', "'"],
     ['a hyphen for an underscore, tilde, or period', 'C_4 C~4 C.4', 'C-4'],
     ['a different base letter', 'Beauséjour', 'Beausijour'],
+    ['a trailing dash', 'Québec Centre', 'Québec-'],
+    ['a missing separator', 'Regina—Lewvan', 'ReginaLewvan'],
+    ['a punctuation-adjacent dash', 'No. (C ) Bill C‑4', '(C-) Bill C 4'],
+    ['a mixed right edge', 'Rosemont—La Petite Patrie', 'Rosemont La Petite-'],
+    ['a mixed left edge', 'Rosemont La Petite-Patrie', '-La Petite Patrie'],
   ])('keeps %s distinct', (_case, value, query) => {
     expect(matches(value, query)).toBe(false);
   });
@@ -777,7 +790,7 @@ describe('accent-, dash-, quote-, and whitespace-insensitive substring filters',
     expect(accepted).toBeGreaterThan(50_000);
   });
 
-  it('answers each value as folding the query beside that value does', () => {
+  it('matches short slices as literal text with interchangeable internal separators', () => {
     const differences: string[] = [];
     let compared = 0;
     let matched = 0;
@@ -786,8 +799,14 @@ describe('accent-, dash-, quote-, and whitespace-insensitive substring filters',
         for (let start = 0; start < variant.length; start += 5) {
           const query = variant.slice(start, start + 9);
           const matcher = textMatcher('contains', query);
+          // Independent oracle for these short slices. Escape all the literal parts.
+          const pattern = foldText(query)
+            .split(/(?<=[\p{L}\p{Nd}])[- ]+(?=[\p{L}\p{Nd}])/u)
+            .map((part) => RegExp.escape(part))
+            .join('[- ]+');
+          const expectedMatch = new RegExp(pattern);
           for (const value of [...FOLD_CASES, null]) {
-            const expected = value !== null && foldText(value).includes(foldText(query));
+            const expected = value !== null && expectedMatch.test(foldText(value));
             if (matcher(value) !== expected)
               differences.push(`${JSON.stringify(query)} in ${value}`);
             compared++;
@@ -1009,6 +1028,23 @@ describe('postal-code grammar timing', { timeout: 0 }, () => {
 
 /** The substring filter runs in time linear in its values' and query's length on every shape below. */
 describe('substring fold timing', { timeout: 0 }, () => {
+  it.each([
+    ['one long line ending in a break', (n: number) => `${'§1 x'.repeat(n / 4)}\ny`],
+    ['breaks throughout', (n: number) => '  \r\n'.repeat(n / 4)],
+    ['a single long interior run', (n: number) => `x${'- '.repeat(n / 2)}x`],
+    ['a run without a closing word', (n: number) => `x${'-'.repeat(n)}!`],
+  ])('scans word separators linearly on %s', (_shape, build) => {
+    expectLinearCpu((value) => matches(value, 'x x'), build, sizes);
+  });
+  it('stays linear across overlapping matches with wrong literal edges', () => {
+    expectLinearCpu(
+      ({ value, query }: { value: string; query: string }) => {
+        matches(value, query);
+      },
+      (n) => ({ value: 'a '.repeat(n / 2), query: `-${'a-'.repeat(n / 4)}` }),
+      sizes,
+    );
+  });
   it.each([
     ['one long line ending in a break', (n: number) => `${'§1 x'.repeat(n / 4)}\ny`],
     ['breaks throughout', (n: number) => '  \r\n'.repeat(n / 4)],

@@ -174,7 +174,7 @@ export const searchSpeechesTool = tool('canparl_search_speeches', {
         'Exclude procedural remarks when true; false includes substantive and procedural remarks.',
       ),
     contains: OptionalStringSchema.describe(
-      "Local literal substring of the selected language's plain text; matching ignores case, accents, dash and quote styles, and repeated whitespace. A speech without text in that language never matches. Cannot be the only scope.",
+      "Local literal substring of the selected language's plain text; matching ignores case, accents, dash and quote styles, and repeated whitespace. Between letters or digits, runs of dashes and spaces match each other. A speech without text in that language never matches. Cannot be the only scope.",
     ),
     language: LanguageSchema.default('en').describe(
       'Hansard language of speaker, h1, h2, and content, and of the text contains scans: en (default) or fr. A field without text in that language is null, never filled from the other; older records carry no French. party and riding stay English. Keep identical when continuing.',

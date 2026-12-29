@@ -635,6 +635,7 @@ describe('canparl_search_speeches production contract', () => {
   });
   it.each<[string, string[]]>([
     ['flotte fantome', [SGRO_FR]],
+    ['flotte-fantome', [SGRO_FR]],
     ['flotte fantomes', []],
   ])(
     'matches French contains %j ignoring accents, relaying the text as published',
@@ -905,13 +906,22 @@ describe('canparl_search_speeches production contract', () => {
     },
   );
   it.each([
+    ['FR', 'fr', SGRO_FR],
+    [' fr ', 'fr', SGRO_FR],
+    ['', 'en', SGRO_EN],
+  ])('selects the speech text for repaired language %j', async (language, selected, content) => {
+    sgro();
+    expect(await success({ ...sgroScope, language })).toMatchObject({
+      appliedFilters: { language: selected },
+      speeches: [{ content }],
+    });
+  });
+  it.each([
     { limit: 0 },
     { limit: 10_001 },
     { offset: -1 },
     { billDebated: { session: '45-1', code: 'S321', other: true } },
     { language: 'de' },
-    { language: 'FR' },
-    { language: '' },
   ])('rejects schema-invalid input %j', async (input) => {
     expect((await call(input)).structuredContent).toMatchObject({
       error: { code: JsonRpcErrorCode.InvalidParams },

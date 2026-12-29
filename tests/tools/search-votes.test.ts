@@ -157,6 +157,10 @@ describe('canparl_search_votes production contract', () => {
     const subject = '2nd reading of Bill C-264, An Act to repeal certain restrictions on shipping';
     votes(http, [...rows, rawVote(11, { DecisionDivisionSubject: subject })]);
     const typed = 'bill c‑264,  an act';
+    expect(parity(await call({ session: '45-1', query: 'C 26' }), searchVotesTool)).toMatchObject({
+      divisions: [{ number: 11, subject }],
+      appliedFilters: { subjectContains: 'C 26' },
+    });
     const data = parity(await call({ session: '45-1', subjectContains: typed }), searchVotesTool);
     expect(data).toMatchObject({
       total: 1,

@@ -98,7 +98,7 @@ export const searchVotesTool = tool('canparl_search_votes', {
       'Inclusive Ottawa civil date YYYY-MM-DD; independently optional.',
     ),
     subjectContains: OptionalStringSchema.describe(
-      'Literal subject substring; matching ignores case, accents, dash and quote styles, and repeated whitespace.',
+      'Literal subject substring; matching ignores case, accents, dash and quote styles, and repeated whitespace. Between letters or digits, runs of dashes and spaces match each other.',
     ),
     limit: LimitSchema.describe(
       'Maximum rows, default 25, effective cap 100; values through 10000 are accepted and clamp with a notice.',

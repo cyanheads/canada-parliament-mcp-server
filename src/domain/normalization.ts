@@ -368,13 +368,66 @@ export function normalizeNameQuery(value: string): string {
   const composed = longestMarkRun(value) > NAME_QUERY_MARK_RUN ? value : value.normalize('NFC');
   return composed.replace(APOSTROPHES, "'").replace(DASHES, '-').replace(/\s+/gu, ' ').trim();
 }
+/** Only word-internal runs can stand for another separator. The lookbehind anchors each run once. */
+const WORD_SEPARATOR = /(?<=[\p{L}\p{Nd}])[- ]+(?=[\p{L}\p{Nd}])/gu;
+/**
+ * A literal query edge can land inside a word-internal run in the source. Match the interior
+ * first, then check both edges against the original folded spelling. Track source offsets only
+ * when an edge needs them. KMP avoids rescanning overlapping interiors after a failed edge.
+ */
+function separatorMatcher(query: string): (value: string) => boolean {
+  if (query.search(WORD_SEPARATOR) === -1) return (value) => value.includes(query);
+  const start = query.search(/[^- ]/);
+  let end = query.length;
+  while (query[end - 1] === '-' || query[end - 1] === ' ') end--;
+  const left = query.slice(0, start);
+  const right = query.slice(end);
+  const inner = query.slice(start, end).replace(WORD_SEPARATOR, ' ');
+  if (!left && !right)
+    return (value) =>
+      value.length >= inner.length && value.replace(WORD_SEPARATOR, ' ').includes(inner);
+  const offsets = new Uint32Array(inner.length);
+  const prefix = new Uint32Array(inner.length);
+  // A nonempty match of length n always has its fallback at prefix[n - 1].
+  const fallback = (length: number) => prefix[length - 1] as number;
+  function advance(length: number, char: string): number {
+    while (length && inner[length] !== char) length = fallback(length);
+    return inner[length] === char ? length + 1 : length;
+  }
+  for (let i = 1; i < inner.length; i++) prefix[i] = advance(fallback(i), inner.charAt(i));
+  return (value) => {
+    if (value.length < left.length + inner.length + right.length) return false;
+    let matched = 0;
+    let index = 0;
+    const runs = value.matchAll(WORD_SEPARATOR);
+    let run = runs.next().value;
+    for (let i = 0; i < value.length; i++, index++) {
+      offsets[index % inner.length] = i;
+      if (i === run?.index) {
+        matched = advance(matched, ' ');
+        i += run[0].length - 1;
+        run = runs.next().value;
+      } else {
+        matched = advance(matched, value.charAt(i));
+      }
+      if (matched !== inner.length) continue;
+      if (
+        value.endsWith(left, offsets[(index + 1) % inner.length]) &&
+        value.startsWith(right, i + 1)
+      )
+        return true;
+      matched = fallback(matched);
+    }
+    return false;
+  };
+}
 /**
  * Literal case-insensitive substring test for `query` that ignores accents and the dash, quote, and
  * whitespace variants {@link foldText} merges, folding `query` once for every value it is given. A
  * null value never matches. Reject nonblank filters that lose all searchable text before any read.
  */
 export function textMatcher(
-  field: 'name' | 'riding' | 'titleContains' | 'subjectContains' | 'contains',
+  field: 'name' | 'riding' | 'office' | 'titleContains' | 'subjectContains' | 'contains',
   query: string,
 ): (value: string | null) => boolean {
   const folded = foldText(query);
@@ -382,7 +435,8 @@ export function textMatcher(
     throw rejectFilter(field, 'Expected searchable text after removing accents.', {
       reason: 'empty_text_filter',
     });
-  return (value) => value !== null && foldText(value).includes(folded);
+  const matches = separatorMatcher(folded);
+  return (value) => value !== null && matches(foldText(value));
 }
 /** Reject strings that CommonMark cannot preserve exactly. */
 export function assertRepresentableText(value: string): void {

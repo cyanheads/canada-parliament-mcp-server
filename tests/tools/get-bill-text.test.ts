@@ -820,6 +820,11 @@ describe('canparl_get_bill_text production contract', () => {
     routeS2();
     const input = { session: '45-1', billCode: 'S-2', publicationId: 13542656, segment: 'body' };
     const notes = await call({ ...input, contains: 'Existing text' });
+    expect(check(await call({ ...input, contains: 'Existing-text' })).body).toEqual([
+      S2.en.body[0],
+      S2.en.body[1],
+      S2.en.body[5],
+    ]);
     const page = check(notes);
     expect(page).toMatchObject({
       kind: 'segment',

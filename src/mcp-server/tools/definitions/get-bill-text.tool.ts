@@ -331,7 +331,7 @@ export const getBillTextTool = tool('canparl_get_bill_text', {
         'Prefix each body or schedule line inside AmendedText with "> " per nesting level (default false). Explanatory notes stay plain. contains always searches the plain text.',
       ),
     contains: OptionalStringSchema.describe(
-      'Segment body only: keep the sections whose marginalNote, text, or explanatoryNotes in the selected language contain this literal text, never a label or heading path; matching ignores case, accents, dash and quote styles, and repeated whitespace. offset, limit, and pagination then count matching sections.',
+      'Segment body only: keep the sections whose marginalNote, text, or explanatoryNotes in the selected language contain this literal text, never a label or heading path; matching ignores case, accents, dash and quote styles, and repeated whitespace. Between letters or digits, runs of dashes and spaces match each other. offset, limit, and pagination then count matching sections.',
     ),
     offset: z
       .number()
