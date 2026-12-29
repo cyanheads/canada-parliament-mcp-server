@@ -42,6 +42,7 @@ import {
   type RecordedBallot,
   type RosterMember,
 } from '@/services/ourcommons/index.js';
+import type { parseMemberRoles } from '@/services/ourcommons/parsing.js';
 import { formatResult, renderValue } from './_format.js';
 import {
   crosswalkProfile,
@@ -52,6 +53,10 @@ import {
 import { MemberSummarySchema } from './search-members.tool.js';
 
 const nullableText = () => z.string().nullable();
+const roleDates = {
+  from: z.string().describe('Start timestamp as published by the House.'),
+  to: nullableText().describe('End timestamp as published, or null for an open interval.'),
+};
 /**
  * Per-call activity caps. An OpenParliament row costs up to one paced hydration request, so bills
  * and OpenParliament ballots stay small; official ballots page a feed already read whole.
@@ -85,6 +90,13 @@ const FailureSchema = z
   .strict()
   .describe('Public optional-section failure metadata.');
 type Failure = z.infer<typeof FailureSchema>;
+const profileNotVerified: Failure = {
+  code: 'NotFound',
+  reason: 'profile_not_verified',
+  retryable: false,
+  recovery:
+    'No verified OpenParliament match uniquely identifies this official ID. An immediate retry will not help. Use recentVotes for official ballots and canparl_search_bills with sponsorPersonId for official sponsored bills.',
+};
 function voteIdentity(url: string): { session: string; number: number } {
   const match = /^\/votes\/([1-9]\d*-[1-9]\d*)\/([1-9]\d*)\/$/.exec(new URL(url).pathname);
   if (!match?.[1] || !match[2])
@@ -248,7 +260,7 @@ function available<T>(
 /** Read a verified public profile without projecting current attributes into history. */
 export const getMemberTool = tool('canparl_get_member', {
   description:
-    "Read one House MP by a returned OpenParliament slug or official personId, current or former (36th Parliament onward). Pass exactly one identifier from canparl_search_members detailLookup. Official profiles survive unavailable OpenParliament enrichment. Recent ballots come newest first, each with its division's tallies. When the member has one official personId they come from the official House member-votes feed, up to 100 per call with the exact count in total, filterable by votesSession (default: the member's latest session) and votesBillCode; otherwise from OpenParliament, up to 10 per call. Sponsored bills and recent ballots are independently pageable; set their limits to zero for profile-only lookup.",
+    "Read one House MP by a returned OpenParliament slug or official personId, current or former (36th Parliament onward). Pass exactly one identifier from canparl_search_members detailLookup. Official profiles include offices, committees, terms and caucuses when available, even without OpenParliament enrichment. Recent ballots come newest first, each with its division's tallies. When the member has one official personId they come from the official House member-votes feed, up to 100 per call with the exact count in total, filterable by votesSession (default: the member's latest session) and votesBillCode; otherwise from OpenParliament, up to 10 per call. Sponsored bills and recent ballots are independently pageable; set their limits to zero for profile-only lookup.",
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
   input: z.object({
     slug: OptionalStringSchema.describe(
@@ -306,6 +318,73 @@ export const getMemberTool = tool('canparl_get_member', {
     })
       .strict()
       .describe('Public member profile.'),
+    offices: z
+      .array(
+        z
+          .object({
+            title: nullableText().describe(
+              'Published parliamentary position, or null for a blank title.',
+            ),
+            ...roleDates,
+          })
+          .strict()
+          .describe('One parliamentary appointment.'),
+      )
+      .nullable()
+      .describe(
+        'House offices and ministerial appointments by newest start, or null when roles are unavailable.',
+      ),
+    committees: z
+      .array(
+        z
+          .object({
+            name: z.string().describe('Published committee name.'),
+            role: z.string().describe('Appointment such as Chair or Member.'),
+            session: z.string().describe('Parliament and session number, such as 45-1.'),
+            ...roleDates,
+          })
+          .strict()
+          .describe('One committee appointment.'),
+      )
+      .nullable()
+      .describe(
+        'Published committee appointments, potentially covering only recent sessions, or null when roles are unavailable.',
+      ),
+    terms: z
+      .array(
+        z
+          .object({
+            riding: z.string().describe('Riding during this term.'),
+            province: z.string().describe('Province or territory of that riding.'),
+            lastCaucus: nullableText().describe(
+              'Last caucus held in this term, or null when blank.',
+            ),
+            ...roleDates,
+          })
+          .strict()
+          .describe('One House membership interval.'),
+      )
+      .nullable()
+      .describe('Official House terms, or null when roles are unavailable.'),
+    caucuses: z
+      .array(
+        z
+          .object({
+            party: nullableText().describe('Published caucus name, or null when blank.'),
+            parliament: z
+              .number()
+              .int()
+              .positive()
+              .describe('Parliament number for this affiliation.'),
+            ...roleDates,
+          })
+          .strict()
+          .describe('One dated caucus affiliation.'),
+      )
+      .nullable()
+      .describe(
+        'Published caucus history, which can omit early terms, or null when roles are unavailable.',
+      ),
     memberships: z
       .array(
         z
@@ -328,7 +407,7 @@ export const getMemberTool = tool('canparl_get_member', {
           .describe('Dated source membership.'),
       )
       .nullable()
-      .describe('Source membership history, or null if unavailable.'),
+      .describe('OpenParliament membership history, or null if unavailable.'),
     sponsoredBills: activitySchema(
       SponsoredBillSchema,
       z
@@ -410,7 +489,9 @@ export const getMemberTool = tool('canparl_get_member', {
           .object({
             section: z
               .string()
-              .describe('Unavailable profile, history, currentness, or activity section.'),
+              .describe(
+                'Unavailable profile, history, currentness, roles or activity section. The roles entry covers offices, committees, terms and caucuses together.',
+              ),
             failure: FailureSchema,
           })
           .strict()
@@ -539,7 +620,7 @@ export const getMemberTool = tool('canparl_get_member', {
         }
         try {
           profile = (await crosswalkProfile(official, request, provenance)) ?? undefined;
-          if (!profile) crosswalkFailure = unavailableFailure('enrichment_unavailable');
+          if (!profile) crosswalkFailure = profileNotVerified;
         } catch (error) {
           request.throwIfOuterAborted();
           crosswalkFailure = failure(error);
@@ -761,6 +842,28 @@ export const getMemberTool = tool('canparl_get_member', {
           section: 'memberships',
           failure: unavailableFailure('membership_history_unavailable'),
         });
+      let roles: ReturnType<typeof parseMemberRoles> | undefined;
+      if (personId) {
+        try {
+          const result = await getOurCommonsService().listMemberRoles(personId, request);
+          provenance.push(...result.provenance);
+          roles = result.data;
+        } catch (error) {
+          request.throwIfOuterAborted();
+          unavailable.push({ section: 'roles', failure: failure(error) });
+        }
+      } else {
+        unavailable.push({
+          section: 'roles',
+          failure: {
+            code: 'NotFound',
+            reason: 'official_identity_unavailable',
+            retryable: false,
+            recovery:
+              'House roles need one official personId. Select the member from a canparl_search_members official roster and pass its personId.',
+          },
+        });
+      }
       const identity = official ?? profile;
       if (!identity) throw ctx.fail('member_not_found');
       const detailLookup =
@@ -806,10 +909,7 @@ export const getMemberTool = tool('canparl_get_member', {
       const notices = [identityNotice, billLimit.notice, voteLimit.notice].filter(
         (notice) => notice !== undefined,
       );
-      if (!profile)
-        notices.push(
-          'No verified OpenParliament match is available; retain the official profile and use canparl_search_members with includeFormer true to inspect named candidates.',
-        );
+      if (crosswalkFailure) notices.push(crosswalkFailure.recovery);
       if (unavailable.length)
         notices.push(
           'Some optional enrichment is unavailable; inspect unavailable and section failure metadata before drawing historical conclusions.',
@@ -839,6 +939,10 @@ export const getMemberTool = tool('canparl_get_member', {
       request.throwIfOuterAborted();
       return {
         member,
+        offices: roles?.offices ?? null,
+        committees: roles?.committees ?? null,
+        terms: roles?.terms ?? null,
+        caucuses: roles?.caucuses ?? null,
         memberships,
         sponsoredBills,
         recentVotes,

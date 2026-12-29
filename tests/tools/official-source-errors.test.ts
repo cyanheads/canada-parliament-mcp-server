@@ -31,7 +31,12 @@ import {
   teardown,
   trailerFields,
 } from '../fixtures/bill-tools/harness.js';
-import { parliamentRosterUrl, realRoster, rosterPicker } from '../fixtures/member-tools/harness.js';
+import {
+  parliamentRosterUrl,
+  realRoster,
+  rolesUrl,
+  rosterPicker,
+} from '../fixtures/member-tools/harness.js';
 
 /** The DocumentViewer request for 45-1 S-2 at first reading. */
 const viewerUrl = 'https://www.parl.ca/DocumentViewer/en/13542656';
@@ -271,6 +276,10 @@ describe('official source refusal envelopes', () => {
         match: 'https://www.ourcommons.ca/Members/en/search/xml',
         respond: new Response('<html>refusal-private-marker</html>', { status: 403 }),
       },
+      {
+        match: rolesUrl('1787'),
+        respond: new Response('<html>refusal-private-marker</html>', { status: 403 }),
+      },
     );
     const result = await settle(
       runToolContract(getMemberTool, { slug: 'judy-sgro', sponsoredBills: 0, recentVotes: 0 }),
@@ -280,6 +289,14 @@ describe('official source refusal envelopes', () => {
       unavailable: [
         {
           section: 'currentness',
+          failure: {
+            code: 'ServiceUnavailable',
+            reason: 'enrichment_unavailable',
+            retryable: false,
+          },
+        },
+        {
+          section: 'roles',
           failure: {
             code: 'ServiceUnavailable',
             reason: 'enrichment_unavailable',
@@ -296,7 +313,7 @@ describe('official source refusal envelopes', () => {
       (result.structuredContent as { unavailable: unknown }).unavailable,
     );
     expect(JSON.stringify(result)).not.toContain('refusal-private-marker');
-    expect(http.calls).toHaveLength(2);
+    expect(http.calls).toHaveLength(3);
   });
 });
 
@@ -344,6 +361,6 @@ describe('declared failure log level', () => {
       'canparl_search_votes',
     ]);
     expect(entries.filter((entry) => entry.severity === 'notice')).toHaveLength(33);
-    expect(entries.filter((entry) => entry.severity === undefined)).toHaveLength(15);
+    expect(entries.filter((entry) => entry.severity === undefined)).toHaveLength(18);
   });
 });

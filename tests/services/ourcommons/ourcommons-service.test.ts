@@ -9,6 +9,8 @@ import {
   realMemberVotes,
   realPostalLookup,
   realRoster,
+  rolesUrl,
+  rolesXml,
   rosterPicker,
 } from '../../fixtures/member-tools/harness.js';
 
@@ -56,6 +58,26 @@ describe('OurCommonsService network boundary', () => {
     return result.value;
   };
   const sessions = () => http.route({ match: picker, respond: new Response(html) });
+  it('keys successful role reads by member and leaves malformed profiles uncached', async () => {
+    http.route(
+      { match: rolesUrl('1'), once: true, respond: new Response(rolesXml('2')) },
+      { match: rolesUrl('1'), respond: new Response(rolesXml('1')) },
+      { match: rolesUrl('2'), respond: new Response(rolesXml('2')) },
+    );
+    await expect(settle(service.listMemberRoles('1', budget))).rejects.toMatchObject({
+      code: JsonRpcErrorCode.SerializationError,
+    });
+    for (const id of ['1', '2']) {
+      const pending = service.listMemberRoles(id, budget);
+      await vi.advanceTimersByTimeAsync(500);
+      expect((await pending).provenance).toMatchObject([{ url: rolesUrl(id), cached: false }]);
+      expect((await service.listMemberRoles(id, budget)).provenance).toMatchObject([
+        { url: rolesUrl(id), cached: true },
+      ]);
+    }
+    expect(http.calls).toHaveLength(3);
+    expect(() => service.listMemberRoles('1/2', budget)).toThrow();
+  });
 
   it('does not retry an official 403 or cache the failure', async () => {
     http.route(

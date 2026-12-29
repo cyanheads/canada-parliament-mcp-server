@@ -1,6 +1,6 @@
 /** @fileoverview Joined official division metadata and complete ballot aggregation. @module mcp-server/tools/definitions/get-vote.tool */
 import { tool, z } from '@cyanheads/mcp-ts-core';
-import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
+import { JsonRpcErrorCode, McpError } from '@cyanheads/mcp-ts-core/errors';
 import {
   clampCount,
   filterFailure,
@@ -23,13 +23,15 @@ import {
   COUNT_CEILING,
   OffsetSchema,
   OptionalStringSchema,
+  OttawaTimeSchema,
   optionalFormat,
   PaginationSchema,
   SessionInputSchema,
+  type SourceResult,
   SourceSchema,
 } from '@/domain/schemas.js';
 import { getLegisinfoService } from '@/services/legisinfo/index.js';
-import { getOurCommonsService } from '@/services/ourcommons/index.js';
+import { getOurCommonsService, type RosterMember } from '@/services/ourcommons/index.js';
 import { formatResult, measuredTrailer } from './_format.js';
 import { DivisionSchema } from './search-votes.tool.js';
 
@@ -59,6 +61,10 @@ const PartyTallySchema = z
   );
 /** Per-call ballot page cap. */
 const BALLOT_CAP = 400;
+const NO_BALLOT = "Didn't vote";
+const BALLOT_FILTERS = [...BALLOTS, NO_BALLOT] as const;
+const ROSTER_NOTICE =
+  'Inferred rows list roster members without a recorded ballot, including the Speaker or recently elected members. They establish neither attendance nor eligibility. The roster gives only the last seat, riding and caucus in that Parliament, so earlier service can be missing.';
 const enrichment = {
   appliedFilters: z
     .object({
@@ -66,7 +72,7 @@ const enrichment = {
       number: z.number().int().positive().describe('Verified division number.'),
       party: z.string().nullable().describe('Canonical caucus filter, or null.'),
       province: z.string().nullable().describe('Canonical province filter, or null.'),
-      ballot: z.string().nullable().describe('Canonical recorded-ballot filter, or null.'),
+      ballot: z.string().nullable().describe('Canonical ballot filter, or null.'),
       personId: z.string().nullable().describe('Official person ID filter, or null.'),
     })
     .strict()
@@ -77,10 +83,10 @@ const enrichment = {
     .describe(
       'Whether all three official counts match participants, yea and nay counted by ballot and paired by the paired flag; null if any count is absent.',
     ),
-  totalCount: z.number().int().nonnegative().describe('Matching ballot count before pagination.'),
-  shown: z.number().int().nonnegative().describe('Returned ballot count.'),
+  totalCount: z.number().int().nonnegative().describe('Matching member count before pagination.'),
+  shown: z.number().int().nonnegative().describe('Returned member count.'),
   cap: z.number().int().positive().describe('Effective ballot page limit after the per-call cap.'),
-  truncated: z.boolean().describe('Whether more matching ballots remain.'),
+  truncated: z.boolean().describe('Whether more matching members remain.'),
   notice: z
     .string()
     .optional()
@@ -88,8 +94,7 @@ const enrichment = {
 };
 /** Read one division with unfiltered tallies and a filtered ballot page. */
 export const getVoteTool = tool('canparl_get_vote', {
-  description:
-    'Read a recorded House division, its full official tally, party totals, and a page of individual ballots. Ballot, personId, party, and province filters affect the ballot page only; nonvoters are absent. Omitted session means the verified current official session. Follow nextOffset with identical filters.',
+  description: `Read a House division, its full official tally, party totals, and a page of ballots. Ballot, personId, party, and province filter only the page. Set ballot to "Didn't vote" for inferred roster rows instead. ${ROSTER_NOTICE} Omitted session means the verified current official session. Follow nextOffset with identical filters.`,
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
   input: z.object({
     session: SessionInputSchema,
@@ -99,16 +104,16 @@ export const getVoteTool = tool('canparl_get_vote', {
       .positive()
       .describe('Division number returned by canparl_search_votes or canparl_get_bill.'),
     party: OptionalStringSchema.describe(
-      'Canonical official caucus or certain Bloc/Green alias; historical observed caucuses are accepted.',
+      "Official caucus or Bloc/Green alias. Historical caucuses from the division are accepted, or the Parliament roster for Didn't vote.",
     ),
     province: OptionalStringSchema.describe(
       'English province or territory name, or one of the 13 two-letter abbreviations such as ON.',
     ),
     ballot: OptionalStringSchema.describe(
-      'Recorded ballot Yea, Nay, or Paired, case-insensitive; Yes and No are accepted as Yea and Nay. Yea and Nay match the ballot cast; Paired matches every ballot with paired true, including a Yea or Nay cast while paired.',
+      "Yea, Nay, Paired, or Didn't vote, case-insensitive. Yes and No mean Yea and Nay. Paired includes Yea and Nay cast while paired. Didn't vote selects roster members with no recorded ballot at the division time.",
     ),
     personId: optionalFormat(PERSON_ID_FORMAT).describe(
-      "Decimal official person ID from canparl_search_members detailLookup or a ballot row; matches this division's recorded participants, including members no longer seated.",
+      "Decimal official person ID from canparl_search_members detailLookup or a ballot row. Matches this division's participants, or members without a recorded ballot for Didn't vote, including former MPs.",
     ),
     limit: z
       .number()
@@ -117,7 +122,7 @@ export const getVoteTool = tool('canparl_get_vote', {
       .max(COUNT_CEILING)
       .default(30)
       .describe(
-        'Maximum returned ballots, 1–400 per call, default 30; larger values up to 10000 clamp to 400 with a notice.',
+        'Maximum returned rows, 1–400 per call, default 30; larger values up to 10000 clamp to 400 with a notice.',
       ),
     offset: OffsetSchema,
   }),
@@ -144,7 +149,7 @@ export const getVoteTool = tool('canparl_get_vote', {
       .number()
       .int()
       .nonnegative()
-      .describe('Exact matching count before pagination.'),
+      .describe('Matching recorded or inferred rows before pagination.'),
     ballots: z
       .array(
         z
@@ -155,24 +160,24 @@ export const getVoteTool = tool('canparl_get_vote', {
             riding: z.string().nullable().describe('Source constituency, or null.'),
             province: z.string().nullable().describe('Source province, or null.'),
             ballot: z
-              .enum(BALLOTS)
+              .enum(BALLOT_FILTERS)
               .describe(
-                'Recorded ballot cast; a member who voted while paired reads Yea or Nay with paired true. No inferred nonvoter rows.',
+                "Recorded ballot, or Didn't vote for an inferred roster row. A member who voted while paired reads Yea or Nay with paired true.",
               ),
             paired: z
               .boolean()
               .nullable()
               .describe(
-                'Whether the House lists this participant as paired: true on every Paired ballot and on a Yea or Nay cast while paired, false when the source flag is false, null when a Yea or Nay row omits it.',
+                'True on every Paired ballot and on a Yea or Nay cast while paired, false when the source flag is false, null for inferred rows or an omitted flag.',
               ),
             url: z.string().describe('Official HTTPS member profile link.'),
           })
           .strict()
-          .describe('One recorded official participant ballot.'),
+          .describe('One recorded participant or inferred roster member.'),
       )
-      .describe('Matching ballots ordered by caucus, surname, given name, then personId.'),
+      .describe('Matching members ordered by caucus, surname, given name, then personId.'),
     pagination: PaginationSchema.describe(
-      'Continuation within matching ballots; nextOffset is offset plus ballots returned.',
+      'Continuation within matching members. nextOffset is offset plus rows returned.',
     ),
     provenance: z.array(SourceSchema).describe('Retrieval metadata for every source request.'),
   }),
@@ -203,8 +208,32 @@ export const getVoteTool = tool('canparl_get_vote', {
       severity: 'notice',
       when: 'Unrecognized caucus, province, or ballot value.',
       recovery:
-        'Retry canparl_get_vote with a caucus from canparl_list_reference topic parties, a two-letter province abbreviation or full name, and ballot Yea, Nay, or Paired.',
+        "Retry canparl_get_vote with a caucus from canparl_list_reference topic parties, a two-letter province abbreviation or full name, and ballot Yea, Nay, Paired, or Didn't vote.",
       retryable: false,
+    },
+    {
+      reason: 'membership_time_unavailable',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      when: 'The division time or a roster membership interval is missing or invalid.',
+      recovery:
+        "Omit ballot Didn't vote to read recorded participants without inferring membership.",
+      retryable: false,
+    },
+    {
+      reason: 'unsupported_roster',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      when: 'The House offers no roster for this division’s Parliament.',
+      recovery: "Omit ballot Didn't vote to read recorded participants only.",
+      retryable: false,
+    },
+    {
+      reason: 'roster_unavailable',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      when: 'The House roster was empty or the roster or its Parliament picker returned HTTP 404.',
+      recovery:
+        "Retry canparl_get_vote later or omit ballot Didn't vote to read only recorded participants.",
+      retryable: true,
+      thrownBy: 'service',
     },
     {
       reason: 'vote_detail_unavailable',
@@ -239,7 +268,7 @@ export const getVoteTool = tool('canparl_get_vote', {
       try {
         ballot =
           normalizeFilter('ballot', input.ballot, (value) =>
-            normalizeVocabulary(value, BALLOTS, OFFICIAL_BALLOT_ALIASES),
+            normalizeVocabulary(value, BALLOT_FILTERS, OFFICIAL_BALLOT_ALIASES),
           ) ?? null;
         province = normalizeFilter('province', input.province, normalizeProvince) ?? null;
       } catch (error) {
@@ -256,11 +285,26 @@ export const getVoteTool = tool('canparl_get_vote', {
       if (!division) throw ctx.fail('vote_not_found');
       const detail = await official.getVoteParticipants(session, input.number, request);
       provenance.push(...detail.provenance);
+      let roster: SourceResult<RosterMember[]> | undefined;
+      if (ballot === NO_BALLOT) {
+        try {
+          roster = await official.listParliamentMembers(Number(session.split('-')[0]), request);
+        } catch (error) {
+          if (
+            error instanceof McpError &&
+            error.code === JsonRpcErrorCode.ValidationError &&
+            error.data?.field === 'parliament'
+          )
+            throw ctx.fail('unsupported_roster', undefined, undefined, { cause: error });
+          throw error;
+        }
+        provenance.push(...roster.provenance);
+      }
       let party: string | null;
       try {
         const parties = extendVocabulary(
           PARTIES,
-          detail.data.map((row) => row.party),
+          (roster?.data ?? detail.data).map((row) => row.party),
         );
         party =
           normalizeFilter('party', input.party, (value) =>
@@ -296,7 +340,25 @@ export const getVoteTool = tool('canparl_get_vote', {
       const byParty = [...groups.values()].sort((a, b) =>
         (a.party ?? '').localeCompare(b.party ?? ''),
       );
-      const filtered = detail.data
+      function inferredRows(members: RosterMember[], time: string | null) {
+        if (!time || !OttawaTimeSchema.safeParse(time).success)
+          throw ctx.fail('membership_time_unavailable');
+        const participants = new Set(detail.data.map((row) => row.personId));
+        return members.flatMap(({ from, to, ...member }) => {
+          if (participants.has(member.personId)) return [];
+          if (
+            !from ||
+            to === undefined ||
+            !OttawaTimeSchema.safeParse(from).success ||
+            (to !== null && (!OttawaTimeSchema.safeParse(to).success || to < from))
+          )
+            throw ctx.fail('membership_time_unavailable');
+          if (from > time || (to !== null && to < time)) return [];
+          return [{ ...member, ballot: NO_BALLOT, paired: null } as const];
+        });
+      }
+      const rows = roster ? inferredRows(roster.data, division.dateTime) : detail.data;
+      const filtered = rows
         .filter(
           (row) =>
             (!ballot || (ballot === 'Paired' ? row.paired === true : row.ballot === ballot)) &&
@@ -320,7 +382,9 @@ export const getVoteTool = tool('canparl_get_vote', {
             tally.paired === counted.paired;
       const notices = [
         ...(limit.notice ? [limit.notice] : []),
-        'Nonvoters are not listed; paired ballots are recorded participants, not inferred pairs.',
+        roster
+          ? ROSTER_NOTICE
+          : 'Nonvoters are not listed by default. Use ballot "Didn\'t vote" for roster members without a recorded ballot. Paired members are recorded participants.',
       ];
       if (tallyMatchesBallots === false)
         notices.push(
@@ -328,7 +392,9 @@ export const getVoteTool = tool('canparl_get_vote', {
         );
       if (!filtered.length)
         notices.push(
-          'No recorded ballots matched ballot/personId/party/province; remove those filters and retry canparl_get_vote.',
+          roster
+            ? 'No roster members matched. Remove personId, party or province to see all members without a recorded ballot.'
+            : 'No recorded ballots matched ballot/personId/party/province; remove those filters and retry canparl_get_vote.',
         );
       else if (input.offset > 0 && input.offset >= filtered.length)
         notices.push('Retry canparl_get_vote with offset 0 and the same filters.');

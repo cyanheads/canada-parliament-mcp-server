@@ -11,9 +11,11 @@ import {
   assertFilterRejection,
   type FilterRejection,
 } from '../fixtures/filter-rejection.js';
+import { parliamentRosterUrl, rosterPicker } from '../fixtures/member-tools/harness.js';
 import {
   ballotParity,
   ballots,
+  collection,
   current,
   detailUrl,
   failure,
@@ -31,7 +33,21 @@ import {
 } from '../fixtures/vote-tools/harness.js';
 
 const NONVOTERS =
-  'Nonvoters are not listed; paired ballots are recorded participants, not inferred pairs.';
+  'Nonvoters are not listed by default. Use ballot "Didn\'t vote" for roster members without a recorded ballot. Paired members are recorded participants.';
+
+function roster(http: ReturnType<typeof setup>, rows: Record<string, unknown>[], parliament = 45) {
+  http.route(
+    {
+      match: rosterPicker,
+      respond: new Response(`<a data-input="p" data-value="${parliament}"></a>`),
+    },
+    {
+      match: parliamentRosterUrl(parliament),
+      respond: () =>
+        new Response(collection('ArrayOfMemberOfParliament', 'MemberOfParliament', rows)),
+    },
+  );
+}
 
 describe('canparl_get_vote production contract', () => {
   let http: ReturnType<typeof setup>;
@@ -79,6 +95,133 @@ describe('canparl_get_vote production contract', () => {
     votes(http);
     ballots(http, people);
   }
+  const missing = { ballot: "Didn't vote" };
+  const seat = (id: number, extra: Record<string, unknown> = {}) =>
+    rawPerson(id, { FromDateTime: '2025-04-28T00:00:00', ToDateTime: null, ...extra });
+  function seatFeed() {
+    feed();
+    roster(http, [
+      seat(1),
+      seat(4),
+      seat(5, { ToDateTime: '2026-10-19T23:58:59' }),
+      seat(6, { ToDateTime: '2026-10-19T23:59:00' }),
+      seat(7, { FromDateTime: '2026-10-19T23:59:00' }),
+      seat(8, { FromDateTime: '2026-10-19T23:59:01' }),
+      seat(9, { CaucusShortName: 'Earlier party' }),
+    ]);
+  }
+  it('pages only roster members without a participant row at the Ottawa division timestamp', async () => {
+    seatFeed();
+    const baseline = ballotParity(await call(), getVoteTool);
+    expect(http.calls.map((c) => c.request.url)).not.toContain(rosterPicker);
+    const pages = await walk({ ballot: 'didn’t  VOTE', limit: 1 });
+    expect(pages.flatMap(ids)).toEqual(['9', '6', '7']);
+    for (const page of pages) {
+      for (const key of ['division', 'tally', 'byParty', 'ballotsTotal', 'tallyMatchesBallots'])
+        expect(page[key]).toStrictEqual(baseline[key]);
+      expect(page).toMatchObject({
+        ballots: [{ ballot: "Didn't vote", paired: null }],
+        appliedFilters: missing,
+        totalCount: 3,
+        ballotsMatched: 3,
+        shown: 1,
+        notice: expect.stringContaining('Speaker'),
+        provenance: expect.arrayContaining([
+          expect.objectContaining({ url: rosterPicker }),
+          expect.objectContaining({ url: parliamentRosterUrl(45), cached: page !== pages[0] }),
+        ]),
+      });
+    }
+  });
+  it('intersects roster filters before pagination and distinguishes a past-end page', async () => {
+    seatFeed();
+    const input = { ...missing, party: 'Earlier party', province: 'on', personId: '9' };
+    expect(ids(ballotParity(await call(input), getVoteTool))).toEqual(['9']);
+    for (const filters of [{ province: 'SK' }, { party: 'Liberal' }, { personId: '1' }])
+      expect(ballotParity(await call({ ...input, ...filters }), getVoteTool)).toMatchObject({
+        ballots: [],
+        ballotsMatched: 0,
+        notice: expect.stringContaining('No roster members matched'),
+      });
+    expect(
+      ballotParity(await call({ ...missing, offset: 3, limit: 401 }), getVoteTool),
+    ).toMatchObject({
+      ballots: [],
+      ballotsMatched: 3,
+      cap: 400,
+      notice: expect.stringContaining('offset 0'),
+    });
+  });
+  it.each([
+    [null, '2025-01-01T00:00:00', null],
+    ['2026-10-19T23:59:00', null, null],
+    ['2026-10-19T23:59:00', '2025-01-01T00:00:00', undefined],
+    ['2026-10-19T23:59:00', '2025-02-29T00:00:00', null],
+    ['2026-10-19T23:59:00', '2025-01-01T00:00:00', '2026-10-19T25:00:00'],
+    ['2026-10-19T23:59:00', '2025-01-01T00:00:00', '2024-01-01T00:00:00'],
+  ])('reports unusable timestamps %j / %j / %j', async (time, from, to) => {
+    votes(http, [rawVote(901, { DecisionEventDateTime: time })]);
+    ballots(http);
+    roster(http, [seat(5, { FromDateTime: from, ToDateTime: to })]);
+    failure(
+      await call(missing),
+      getVoteTool.errors!.find((e) => e.reason === 'membership_time_unavailable')!,
+    );
+    expect(ids(ballotParity(await call(), getVoteTool))).toEqual(['1']);
+  });
+  it('accepts blank and nil ends and needs no dates to exclude recorded participants', async () => {
+    feed();
+    roster(http, [rawPerson(1), seat(5, { ToDateTime: '' }), seat(6)]);
+    expect(ids(ballotParity(await call(missing), getVoteTool))).toEqual(['5', '6']);
+  });
+  it.each([rosterPicker, parliamentRosterUrl(45)])(
+    'identifies a missing roster source %s separately from the division',
+    async (url) => {
+      feed();
+      if (url !== rosterPicker)
+        http.route({
+          match: rosterPicker,
+          respond: new Response('<a data-input="p" data-value="45"></a>'),
+        });
+      http.route({ match: url, respond: new Response('', { status: 404 }) });
+      const result = await call(missing);
+      failure(result, getVoteTool.errors!.find((e) => e.reason === 'roster_unavailable')!);
+      expect(result.structuredContent).toMatchObject({
+        error: { data: { retryable: true, status: 404 } },
+      });
+      expect(ballotParity(await call(), getVoteTool).ballotsTotal).toBe(4);
+    },
+  );
+  it.each([45, 44])('reports empty or unsupported Parliament rosters (%i)', async (offered) => {
+    feed();
+    roster(http, [], offered);
+    const reason = offered === 45 ? 'roster_unavailable' : 'unsupported_roster';
+    failure(await call(missing), getVoteTool.errors!.find((e) => e.reason === reason)!);
+  });
+  it('propagates cancellation during a roster lookup', async () => {
+    feed();
+    const controller = new AbortController();
+    http.route({
+      match: rosterPicker,
+      respond: () => {
+        controller.abort();
+        return new Response('');
+      },
+    });
+    const result = await settle(
+      runToolContract(
+        getVoteTool,
+        { number: 901, session: '45-1', ...missing },
+        {
+          context: { signal: controller.signal },
+        },
+      ),
+    );
+    expect(result.structuredContent).toMatchObject({
+      error: { code: JsonRpcErrorCode.RequestCancelled },
+    });
+    expect(http.calls.at(-1)?.request.url).toBe(rosterPicker);
+  });
   it('joins all official metadata and preserves full tallies independently of intersection and page', async () => {
     feed();
     const result = await call({ party: 'Bloc', province: 'qc', limit: 1, offset: 1 });
@@ -461,10 +604,10 @@ describe('canparl_get_vote production contract', () => {
     failure(result, getVoteTool.errors!.find((error) => error.reason === reason)!);
     if (expected) assertFilterRejection(result, expected);
   });
-  const ballotValues = ['Yea', 'Nay', 'Paired', 'Yes', 'No'];
+  const ballotValues = ['Yea', 'Nay', 'Paired', "Didn't vote", 'Yes', 'No'];
   it.each<[Record<string, unknown>, FilterRejection]>([
     [{ ballot: 'Absent' }, { field: 'ballot', rejected: 'Absent', allowed: ballotValues }],
-    [{ ballot: 'Didn’t vote' }, { field: 'ballot', rejected: 'Didn’t', allowed: ballotValues }],
+    [{ ballot: 'Didn’t' }, { field: 'ballot', rejected: 'Didn’t', allowed: ballotValues }],
     [{ province: 'PQ' }, { field: 'province', rejected: 'PQ', allowed: provinces }],
     [{ province: 'Pacific' }, { field: 'province', rejected: 'Pacific', allowed: provinces }],
   ])('rejects invalid ballot filter %j before HTTP', async (input, expected) => {
@@ -559,6 +702,26 @@ describe('canparl_get_vote on real 44-1 divisions where a member voted while pai
   const call = (number: 321 | 323, input: Record<string, unknown> = {}) =>
     settle(runToolContract(getVoteTool, { session: '44-1', number, ...input }));
   const rows = (data: Record<string, unknown>) => data.ballots as Row[];
+  it.each([321, 323] as const)(
+    'excludes members voting while paired on division %i',
+    async (number) => {
+      division(number);
+      roster(
+        http,
+        [89139, 957, 999999].map((id) =>
+          rawPerson(id, {
+            FromDateTime: '2021-09-20T00:00:00',
+            ToDateTime: null,
+            CaucusShortName: 'Other',
+          }),
+        ),
+        44,
+      );
+      const result = ballotParity(await call(number, { ballot: "Didn't vote" }), getVoteTool);
+      expect(rows(result).map((r) => r.personId)).toEqual(['999999']);
+      expect(result.tallyMatchesBallots).toBe(true);
+    },
+  );
   const party = (name: string, yea: number, nay: number, paired: number, total: number) => ({
     party: name,
     yea,

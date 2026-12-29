@@ -1,8 +1,12 @@
 /** @fileoverview Strict House source parsing contracts. @module tests/services/ourcommons/parsing.test */
+
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  parseMemberRoles,
   parseMembers,
   parseMemberVotes,
+  parseOfficeHolders,
   parseRoster,
   parseRosterParliaments,
   parseVoteParticipants,
@@ -13,6 +17,7 @@ import {
   realMemberVotes,
   realPostalLookup,
   realRoster,
+  rolesXml,
 } from '../../fixtures/member-tools/harness.js';
 import { realParticipants } from '../../fixtures/vote-tools/harness.js';
 
@@ -27,6 +32,107 @@ const ballots = (extra = '<VoteValueName>Yea</VoteValueName>') =>
   `<ArrayOfVoteParticipant><VoteParticipant>${person}${identity}${extra}</VoteParticipant></ArrayOfVoteParticipant>`;
 
 describe('House source parsing', () => {
+  /** House Profile captures (2026-12-28) through CommitteeMemberRoles, excluding associations and election records. */
+  const roles = (id: string) =>
+    parseMemberRoles(
+      readFileSync(new URL(`../../fixtures/member-tools/roles/${id}.xml`, import.meta.url), 'utf8'),
+      id,
+    );
+  it('keeps tied appointments, separate Chair and Member roles and repeat intervals', () => {
+    const { offices } = roles('89449');
+    expect(offices[0]).toEqual({
+      title: 'Minister of Public Safety',
+      from: '2025-05-13T10:45:00',
+      to: null,
+    });
+    expect(offices.filter((row) => row.from === '2025-03-14T11:31:00')).toHaveLength(3);
+    expect(offices.some((row) => row.title?.startsWith('Parliamentary Secretary'))).toBe(true);
+    expect(
+      roles('89408').committees.filter((row) => row.name === 'Public Safety and National Security'),
+    ).toMatchObject([
+      { role: 'Chair', session: '45-1', to: null },
+      { role: 'Member', session: '45-1', to: null },
+    ]);
+    const chris = roles('49344');
+    expect(chris.committees.filter((row) => row.name === 'Fisheries and Oceans')).toMatchObject([
+      { to: null },
+      { to: '2025-11-05T15:38:00' },
+    ]);
+    expect(chris.terms[0]).toMatchObject({ from: '2025-04-28T00:00:00', lastCaucus: 'Liberal' });
+    expect(chris.caucuses.slice(0, 2)).toMatchObject([
+      { party: 'Liberal', parliament: 45, from: '2025-11-04T18:56:01', to: null },
+      { party: 'Conservative', parliament: 45, to: '2025-11-04T18:56:00' },
+    ]);
+    expect(chris.offices.map((o) => o.from)).toEqual([
+      '2021-11-24T15:30:30',
+      '2021-11-24T15:30:00',
+      '2021-11-24T00:00:00',
+    ]);
+  });
+  it('keeps early House rows without extrapolating caucus membership and handles empty role lists', () => {
+    const former = roles('1463');
+    expect(former.terms.at(-1)?.from).toBe('1997-06-02T00:00:00');
+    expect(former.caucuses.map((c) => c.parliament)).toEqual([40, 39, 38]);
+    expect(new Set(former.committees.map((c) => c.session))).toEqual(new Set(['40-2', '40-3']));
+    expect(roles('7904')).toMatchObject({
+      terms: [{ from: '2026-12-07T00:00:00' }],
+      offices: [],
+      committees: [],
+    });
+  });
+  it.each([
+    ['2025-02-31T00:00:00', '<ToDateTime/>'],
+    ['2024-02-29T00:00:00', '<ToDateTime>2024-02-28T23:59:59</ToDateTime>'],
+    ['2024-02-29T00:00:00', '<ToDateTime>2025-02-29T00:00:00</ToDateTime>'],
+    ['2024-02-29T00:00:00', ''],
+  ])('rejects an invalid profile term or office interval %s %s', (from, end) => {
+    const xml = rolesXml('88369')
+      .replace('2025-04-28T00:00:00', from)
+      .replace('<ToDateTime xsi:nil="true"/>', end);
+    const office = `<ArrayOfMinister><Minister><PersonId>1</PersonId><Title>Minister</Title><FromDateTime>${from}</FromDateTime>${end}</Minister></ArrayOfMinister>`;
+    expect(() => parseMemberRoles(xml, '88369')).toThrow();
+    expect(() => parseOfficeHolders(office, 'ministry')).toThrow();
+  });
+  it('accepts a leap-day appointment with identical endpoints and a published blank end', () => {
+    const from = '2024-02-29T00:00:00';
+    const xml = rolesXml('88369').replace('2025-04-28T00:00:00', from);
+    expect(
+      parseMemberRoles(
+        xml.replace('<ToDateTime xsi:nil="true"/>', `<ToDateTime>${from}</ToDateTime>`),
+        '88369',
+      ).terms,
+    ).toMatchObject([{ from, to: from }]);
+    const office = `<ArrayOfMinister><Minister><PersonId>1</PersonId><Title>Minister</Title><FromDateTime>${from}</FromDateTime><ToDateTime/></Minister></ArrayOfMinister>`;
+    expect(parseOfficeHolders(office, 'ministry')).toEqual([
+      { personId: '1', title: 'Minister', from },
+    ]);
+  });
+  it('distinguishes a published blank title from a truncated appointment', () => {
+    const xml = rolesXml('88369').replace(
+      '<ParliamentaryPositionRoles/>',
+      '<ParliamentaryPositionRoles><ParliamentaryPositionRole><Title /><FromDateTime>2025-11-17T14:43:27</FromDateTime><ToDateTime xsi:nil="true" /></ParliamentaryPositionRole></ParliamentaryPositionRoles>',
+    );
+    expect(parseMemberRoles(xml, '88369').offices).toEqual([
+      { title: null, from: '2025-11-17T14:43:27', to: null },
+    ]);
+    for (const invalid of [
+      xml.replace('<Title />', ''),
+      xml.replace('<CommitteeMemberRoles/>', ''),
+      xml.replace('2025-11-17', 'invalid'),
+      xml.replace('<ToDateTime xsi:nil="true" />', ''),
+      xml.replace(
+        '</MemberOfParliamentRoles>',
+        '<MemberOfParliamentRole><PersonId>4</PersonId></MemberOfParliamentRole></MemberOfParliamentRoles>',
+      ),
+    ])
+      expect(() => parseMemberRoles(invalid, '88369')).toThrow();
+    expect(() =>
+      parseOfficeHolders(
+        '<ArrayOfMinister><Minister><PersonId>1</PersonId><Title>Prime Minister</Title></Minister></ArrayOfMinister>',
+        'ministry',
+      ),
+    ).toThrow();
+  });
   it('preserves the legacy picker selector, handles --!> and excludes all', () => {
     expect(
       parseVoteSessions(

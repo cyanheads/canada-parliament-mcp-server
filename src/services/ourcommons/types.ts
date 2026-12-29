@@ -23,8 +23,8 @@ export interface RosterMember {
   personId: string;
   province: string | null;
   riding: string | null;
-  /** Membership end, `ToDateTime` as published; null while sitting, or when nil or blank. */
-  to: string | null;
+  /** A nil or blank ToDateTime is open. An omitted element leaves the interval unknown. */
+  to: string | null | undefined;
   url: string;
 }
 /** Current official member. */
@@ -32,7 +32,17 @@ export interface OurCommonsMember extends RosterMember {
   current: true;
   detailLookup: { personId: string };
   slug: null;
+  to: string | null;
 }
+/** In priority order. Each feed has a different XML record name. */
+export const OFFICE_FEEDS = {
+  ministry: 'Minister',
+  'parliamentary-secretaries': 'ParliamentarySecretary',
+  'party-leaders-and-house-officers': 'HouseOfficer',
+  'speaker-and-other-presiding-officers': 'ChairOccupant',
+} as const;
+/** Current House office list, distinct from one member's dated role history. */
+export type OfficeFeed = keyof typeof OFFICE_FEEDS;
 /** Official division metadata; counts remain independent of participant filtering. */
 export interface Division {
   billCode: string | null;

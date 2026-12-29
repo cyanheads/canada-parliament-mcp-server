@@ -71,6 +71,11 @@ export const realPostalLookup = (code: 'k1a0a6' | 'k0a1l0' | 'z9z9z9'): string =
 export const postalLookupUrl = (code: string) =>
   `https://www.ourcommons.ca/Members/en/search/xml?q=${code}`;
 export const rosterPicker = 'https://www.ourcommons.ca/Members/en/search';
+/** Official roles request and an otherwise sparse member with a verified term. */
+export const rolesUrl = (id: string) => `https://www.ourcommons.ca/Members/en/${id}/roles/xml`;
+/** Same nested structure as the House Profile, with explicitly empty optional containers. */
+export const rolesXml = (id: string) =>
+  `<Profile xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><MemberOfParliamentRoles><MemberOfParliamentRole><PersonId>${id}</PersonId><ConstituencyName>Test riding</ConstituencyName><ConstituencyProvinceTerritoryName>Ontario</ConstituencyProvinceTerritoryName><CaucusShortName/><FromDateTime>2025-04-28T00:00:00</FromDateTime><ToDateTime xsi:nil="true"/></MemberOfParliamentRole></MemberOfParliamentRoles><CaucusMemberRoles/><CommitteeMemberRoles/><ParliamentaryPositionRoles/></Profile>`;
 /** Official roster URL for one Parliament, or every Parliament with `*`. */
 export const parliamentRosterUrl = (parliament: number | '*') =>
   `https://www.ourcommons.ca/Members/en/search/xml?p=${parliament}`;

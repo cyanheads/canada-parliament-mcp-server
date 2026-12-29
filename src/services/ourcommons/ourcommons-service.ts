@@ -11,8 +11,10 @@ import { quoteValues, rejectFilter, rejectSession } from '@/domain/normalization
 import type { RequestContext } from '@/domain/request-context.js';
 import type { Source, SourceResult } from '@/domain/schemas.js';
 import {
+  parseMemberRoles,
   parseMembers,
   parseMemberVotes,
+  parseOfficeHolders,
   parseRoster,
   parseRosterParliaments,
   parseVoteParticipants,
@@ -22,6 +24,7 @@ import {
 import type {
   Division,
   MemberVote,
+  OfficeFeed,
   OurCommonsMember,
   RosterMember,
   VoteParticipant,
@@ -156,6 +159,20 @@ export class OurCommonsService {
   listMembers(request: RequestContext): Promise<SourceResult<OurCommonsMember[]>> {
     return this.load('/Members/en/search/xml', parseMembers, request);
   }
+  /** Read one member's official roles, independently of their OpenParliament history. */
+  listMemberRoles(personId: string, request: RequestContext) {
+    if (!/^[1-9]\d*$/.test(personId))
+      throw validationError('Person ID must be a positive decimal integer.');
+    return this.load(
+      `/Members/en/${personId}/roles/xml`,
+      (xml) => parseMemberRoles(xml, personId),
+      request,
+    );
+  }
+  /** Read a current office feed in published order. */
+  listOfficeHolders(feed: OfficeFeed, request: RequestContext) {
+    return this.load(`/members/en/${feed}/XML`, (xml) => parseOfficeHolders(xml, feed), request);
+  }
   /** Obtain the Parliaments the Members search picker offers; the roster ignores any other `p`. */
   getRosterParliaments(request: RequestContext): Promise<SourceResult<number[]>> {
     return this.load('/Members/en/search', parseRosterParliaments, request, 21_600_000, true);
@@ -169,21 +186,31 @@ export class OurCommonsService {
     parliament: number,
     request: RequestContext,
   ): Promise<SourceResult<RosterMember[]>> {
-    const picker = await this.getRosterParliaments(request);
-    if (!picker.data.includes(parliament)) {
-      const offered = picker.data.map(String);
-      throw rejectFilter(
-        'parliament',
-        `Expected a Parliament the official House roster offers: ${quoteValues(offered)}.`,
-        { allowed: offered },
+    try {
+      const picker = await this.getRosterParliaments(request);
+      if (!picker.data.includes(parliament)) {
+        const offered = picker.data.map(String);
+        throw rejectFilter(
+          'parliament',
+          `Expected a Parliament the official House roster offers: ${quoteValues(offered)}.`,
+          { allowed: offered },
+        );
+      }
+      const result = await this.load(
+        `/Members/en/search/xml?p=${parliament}`,
+        populatedRoster,
+        request,
+      );
+      return { data: result.data, provenance: [...picker.provenance, ...result.provenance] };
+    } catch (error) {
+      request.throwIfAborted();
+      if (!(error instanceof McpError) || error.data?.status !== 404) throw error;
+      throw serviceUnavailable(
+        'The official House roster could not be retrieved for this Parliament.',
+        { reason: 'roster_unavailable', status: 404, source: 'ourcommons', retryable: true },
+        { cause: error },
       );
     }
-    const result = await this.load(
-      `/Members/en/search/xml?p=${parliament}`,
-      populatedRoster,
-      request,
-    );
-    return { data: result.data, provenance: [...picker.provenance, ...result.provenance] };
   }
   /** Obtain everyone in any offered Parliament, one row each from their latest Parliament. */
   listAllMembers(request: RequestContext): Promise<SourceResult<RosterMember[]>> {

@@ -5,6 +5,9 @@
 import { z } from '@cyanheads/mcp-ts-core';
 import { type InputFormat, SESSION_FORMAT } from './normalization.js';
 
+/** House feeds publish sortable Ottawa local timestamps to the second, without a zone suffix. */
+export const OttawaTimeSchema = z.iso.datetime({ local: true, precision: 0 }).length(19);
+
 const blankToUndefined = (value: unknown) =>
   typeof value === 'string' ? value.trim() || undefined : value;
 /** Trim an optional input, interpreting a blank form field as absent. */

@@ -2,6 +2,7 @@
 import { serializationError, serviceUnavailable } from '@cyanheads/mcp-ts-core/errors';
 import { XMLParser } from 'fast-xml-parser';
 import { parseHTML } from 'linkedom';
+import { OttawaTimeSchema } from '@/domain/schemas.js';
 import { decodeXmlEntities } from '@/domain/xml-entities.js';
 import type {
   Division,
@@ -13,6 +14,7 @@ import type {
   VoteParticipant,
   VoteSession,
 } from './types.js';
+import { OFFICE_FEEDS, type OfficeFeed } from './types.js';
 
 type RecordValue = Record<string, unknown>;
 const parser = new XMLParser({
@@ -72,7 +74,7 @@ function positive(row: RecordValue, key: string): number {
   if (value === null || value < 1) return malformed(key);
   return value;
 }
-function records(xml: string, root: string, child: string): RecordValue[] {
+function documentRoot(xml: string): RecordValue {
   if (/^\s*(?:<!doctype\s+html|<html[\s>])/i.test(xml))
     throw serviceUnavailable('House source returned HTML instead of XML.');
   if (/<!DOCTYPE|<!ENTITY/i.test(xml)) return malformed('XML');
@@ -82,7 +84,12 @@ function records(xml: string, root: string, child: string): RecordValue[] {
   } catch {
     return malformed('XML');
   }
-  const parsed = object(document, 'XML');
+  return object(document, 'XML');
+}
+function records(xml: string, root: string, child: string): RecordValue[] {
+  return children(documentRoot(xml), root, child);
+}
+function children(parsed: RecordValue, root: string, child: string): RecordValue[] {
   if (!Object.hasOwn(parsed, root)) return malformed(root);
   const value = parsed[root];
   if (value === '') return [];
@@ -112,6 +119,69 @@ function person(row: RecordValue) {
 }
 function rowSession(row: RecordValue): string {
   return `${positive(row, 'ParliamentNumber')}-${positive(row, 'SessionNumber')}`;
+}
+/** A published blank is different from a missing field in a truncated role. */
+function nullableField(row: RecordValue, key: string) {
+  if (!Object.hasOwn(row, key)) malformed(key);
+  return filled(row, key);
+}
+function interval(row: RecordValue) {
+  const from = required(row, 'FromDateTime');
+  const to = nullableField(row, 'ToDateTime');
+  if (
+    !OttawaTimeSchema.safeParse(from).success ||
+    (to !== null && (!OttawaTimeSchema.safeParse(to).success || to < from))
+  )
+    malformed('role dates');
+  return { from, to };
+}
+/** Only membership rows carry identity. Check all of them before trusting sibling role groups. */
+export function parseMemberRoles(xml: string, personId: string) {
+  const profile = object(documentRoot(xml).Profile, 'Profile');
+  const terms = children(profile, 'MemberOfParliamentRoles', 'MemberOfParliamentRole').map(
+    (row) => {
+      if (String(positive(row, 'PersonId')) !== personId) malformed('person identity');
+      return {
+        riding: required(row, 'ConstituencyName'),
+        province: required(row, 'ConstituencyProvinceTerritoryName'),
+        lastCaucus: nullableField(row, 'CaucusShortName'),
+        ...interval(row),
+      };
+    },
+  );
+  if (!terms.length) malformed('MemberOfParliamentRoles');
+  return {
+    terms,
+    offices: children(profile, 'ParliamentaryPositionRoles', 'ParliamentaryPositionRole')
+      .map((row) => ({ title: nullableField(row, 'Title'), ...interval(row) }))
+      .sort((a, b) => b.from.localeCompare(a.from)),
+    committees: children(profile, 'CommitteeMemberRoles', 'CommitteeMemberRole').map((row) => ({
+      name: required(row, 'CommitteeName'),
+      role: required(row, 'AffiliationRoleName'),
+      session: rowSession(row),
+      ...interval(row),
+    })),
+    caucuses: children(profile, 'CaucusMemberRoles', 'CaucusMemberRole').map((row) => ({
+      party: nullableField(row, 'CaucusShortName'),
+      parliament: positive(row, 'ParliamentNumber'),
+      ...interval(row),
+    })),
+  };
+}
+/** Keep feed order, including more than one title per person. Secretaries have no dated interval. */
+export function parseOfficeHolders(xml: string, feed: OfficeFeed) {
+  const tag = OFFICE_FEEDS[feed];
+  return records(xml, `ArrayOf${tag}`, tag).flatMap((row) => {
+    const dates = feed === 'parliamentary-secretaries' ? null : interval(row);
+    if (dates?.to) return [];
+    return [
+      {
+        personId: String(positive(row, 'PersonId')),
+        title: required(row, 'Title'),
+        from: dates?.from ?? null,
+      },
+    ];
+  });
 }
 function identity(row: RecordValue, session: string): void {
   if (rowSession(row) !== session) malformed('session identity');
@@ -218,7 +288,7 @@ export function parseRoster(xml: string): RosterMember[] {
       ...person(row),
       party: filled(row, 'CaucusShortName'),
       from: filled(row, 'FromDateTime'),
-      to: filled(row, 'ToDateTime'),
+      to: Object.hasOwn(row, 'ToDateTime') ? filled(row, 'ToDateTime') : undefined,
     })),
     (row) => row.personId,
   );
@@ -227,6 +297,7 @@ export function parseRoster(xml: string): RosterMember[] {
 export function parseMembers(xml: string): OurCommonsMember[] {
   return parseRoster(xml).map((member) => ({
     ...member,
+    to: member.to ?? null,
     current: true as const,
     slug: null,
     detailLookup: { personId: member.personId },

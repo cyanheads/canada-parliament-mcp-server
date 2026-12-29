@@ -38,19 +38,32 @@ describe('canparl_search_members production contract', () => {
   afterEach(() => teardown(http));
   const call = (input: Record<string, unknown> = {}) =>
     settle(runToolContract(searchMembersTool, input));
-  it.each(['name', 'riding'])('rejects an unsearchable %s before any request', async (key) => {
-    const rejected = '\u0301 \u0301';
-    const result = await call({ [key]: rejected });
-    expect(http.calls).toHaveLength(0);
-    assertFilterRejection(result, { field: key, rejected, shape: 'searchable text' });
-    expect(result.structuredContent).toMatchObject({
-      error: { data: { reason: 'empty_text_filter', retryable: false } },
-    });
+  it('reads only the roster for an unfiltered page and orders by surname then first name', async () => {
+    roster();
+    const data = parity(await call(), searchMembersTool);
+    expect(data.members).toMatchObject([{ personId: '1' }, { personId: '2' }, { personId: '3' }]);
+    expect(http.calls.map((c) => c.request.url)).toEqual([rosterUrl]);
   });
+  it.each(['name', 'riding', 'office'])(
+    'rejects an unsearchable %s before any request',
+    async (key) => {
+      const rejected = '\u0301 \u0301';
+      const result = await call({ [key]: rejected });
+      expect(http.calls).toHaveLength(0);
+      assertFilterRejection(result, { field: key, rejected, shape: 'searchable text' });
+      expect(result.structuredContent).toMatchObject({
+        error: { data: { reason: 'empty_text_filter', retryable: false } },
+      });
+    },
+  );
   it('omits blank name and riding on the official roster', async () => {
     roster();
-    const data = parity(await call({ name: ' ', riding: '\t' }), searchMembersTool);
-    expect(data).toMatchObject({ total: 3, appliedFilters: { name: null, riding: null } });
+    const data = parity(await call({ name: ' ', riding: '\t', office: ' ' }), searchMembersTool);
+    expect(data).toMatchObject({
+      total: 3,
+      appliedFilters: { name: null, riding: null, office: null },
+    });
+    expect(http.calls.map((c) => c.request.url)).toEqual([rosterUrl]);
   });
   const roster = () =>
     http.route({
@@ -259,6 +272,11 @@ describe('canparl_search_members production contract', () => {
     });
     const compound = parity(await call({ name: 'le—poilievre' }), searchMembersTool);
     expect(compound).toMatchObject({
+      total: 1,
+      members: [{ personId: '1', name: 'Marie Le Poilievre' }],
+    });
+    const typo = parity(await call({ name: 'le—poilievrez' }), searchMembersTool);
+    expect(typo).toMatchObject({
       total: 0,
       members: [],
       notice: 'No current roster name matched. Close names: Marie Le Poilievre (personId 1).',
@@ -614,7 +632,7 @@ describe('canparl_search_members production contract', () => {
   );
   it('describes the case- and accent-sensitive historical name match', () => {
     expect(searchMembersTool.input.shape.name.description).toBe(
-      "Official roster: literal name substring; matching ignores case, accents, dash and quote styles, and repeated whitespace. Historical: OpenParliament's exact match, case- and accent-sensitive (Chrétien, not chretien) but ignoring dash and apostrophe styles and repeated whitespace; one token is a surname and several are a full recorded name, never a substring. For case- and accent-insensitive substring search, use parliament (36th onward) instead.",
+      "Official roster: literal name substring; matching ignores case, accents, dash and quote styles, and repeated whitespace. Between letters or digits, runs of dashes and spaces match each other. Historical: OpenParliament's exact match, case- and accent-sensitive (Chrétien, not chretien) but ignoring dash and apostrophe styles and repeated whitespace; one token is a surname and several are a full recorded name, never a substring. For case- and accent-insensitive substring search, use parliament (36th onward) instead.",
     );
   });
   describe('parliament rosters', () => {
@@ -726,7 +744,11 @@ describe('canparl_search_members production contract', () => {
         { riding: 'Okanagan Lake West-South Kelowna' },
         [{ personId: '72029', name: 'Dan Albas', riding: 'Okanagan Lake West—South Kelowna' }],
       ],
-      [{ riding: 'Okanagan Lake West South Kelowna' }, []],
+      [
+        { riding: 'Okanagan Lake West South Kelowna' },
+        [{ personId: '72029', name: 'Dan Albas', riding: 'Okanagan Lake West—South Kelowna' }],
+      ],
+      [{ riding: 'Okanagan Lake WestSouth Kelowna' }, []],
     ])(
       'matches name and riding %j ignoring accents and dash style, relaying source spellings',
       async (input, expected) => {
@@ -819,6 +841,18 @@ describe('canparl_search_members production contract', () => {
       failure(await call({ includeFormer: true, parliament: 41 }), searchMembersTool.errors![0]!);
       expect(http.calls).toHaveLength(0);
     });
+    it.each([rosterPicker, parliamentRosterUrl(41)])(
+      'names a missing roster on a 404 from %s',
+      async (url) => {
+        if (url !== rosterPicker)
+          http.route({ match: rosterPicker, respond: () => new Response(realRoster('picker')) });
+        http.route({ match: url, respond: new Response('', { status: 404 }) });
+        failure(
+          await call({ parliament: 41 }),
+          searchMembersTool.errors!.find((entry) => entry.reason === 'roster_unavailable')!,
+        );
+      },
+    );
     it('fails an offered Parliament whose roster comes back empty instead of returning zero members', async () => {
       http.route(
         { match: rosterPicker, respond: () => new Response(realRoster('picker')) },
@@ -1096,6 +1130,182 @@ describe('canparl_search_members production contract', () => {
         expect(description).toContain('abbreviation');
         expect(description).not.toMatch(/postal/i);
       }
+    });
+  });
+  describe('current office titles', () => {
+    const feed = (name: string) => `https://www.ourcommons.ca/members/en/${name}/XML`;
+    const from = '2025-05-13T10:45:00';
+    const row = (PersonId: number, Title: string) => ({
+      PersonId,
+      Title,
+      FromDateTime: from,
+      ToDateTime: null,
+    });
+    const feeds = (speakers?: () => Response) => {
+      roster();
+      http.route(
+        {
+          match: feed('ministry'),
+          respond: new Response(
+            collection('ArrayOfMinister', 'Minister', [
+              row(3, 'Minister of Public Safety'),
+              row(9, 'Minister of Transport'),
+              { ...row(1, 'Minister of Finance'), ToDateTime: '2026-01-01T00:00:00' },
+            ]),
+          ),
+        },
+        {
+          match: feed('parliamentary-secretaries'),
+          respond: new Response(
+            collection('ArrayOfParliamentarySecretary', 'ParliamentarySecretary', [
+              { PersonId: 2, Title: 'Parliamentary Secretary to the Minister of Public Safety' },
+            ]),
+          ),
+        },
+        {
+          match: feed('party-leaders-and-house-officers'),
+          respond: new Response(
+            collection('ArrayOfHouseOfficer', 'HouseOfficer', [
+              row(3, 'Leader of the House'),
+              row(1, 'whip of the Green Party'),
+            ]),
+          ),
+        },
+        {
+          match: feed('speaker-and-other-presiding-officers'),
+          respond:
+            speakers ??
+            new Response(collection('ArrayOfChairOccupant', 'ChairOccupant', [row(1, 'Speaker')])),
+        },
+      );
+    };
+    it('groups titles before paging, orders by first match, and reuses each feed', async () => {
+      feeds();
+      for (const [offset, id] of ['3', '2', '1', null].entries()) {
+        const data = parity(await call({ office: 'of', limit: 1, offset }), searchMembersTool);
+        expect(data).toMatchObject({
+          total: 3,
+          totalCount: 3,
+          members: id ? [{ personId: id }] : [],
+          pagination: { nextOffset: offset < 2 ? offset + 1 : null },
+          appliedFilters: { office: 'of' },
+        });
+        if (offset === 0)
+          expect(data.members).toMatchObject([
+            {
+              offices: [
+                { title: 'Minister of Public Safety', from },
+                { title: 'Leader of the House', from },
+              ],
+            },
+          ]);
+        if (offset === 1)
+          expect(data.members).toMatchObject([
+            {
+              offices: [
+                { title: 'Parliamentary Secretary to the Minister of Public Safety', from: null },
+              ],
+            },
+          ]);
+        if (!id) expect(data.notice).toContain('offset 0');
+        expect(data.provenance).toHaveLength(5);
+      }
+      expect(http.calls).toHaveLength(5);
+    });
+    it('combines office, name and riding dash variants with party, province and postal code', async () => {
+      feeds();
+      http.route({
+        match: postalLookupUrl('K1A0A6'),
+        respond: new Response(
+          collection('ArrayOfMemberOfParliament', 'MemberOfParliament', [rawPerson(2)]),
+        ),
+      });
+      const data = parity(
+        await call({
+          office: 'Minister-of—Public Safety',
+          riding: 'synthetic [riding]',
+          name: 'elodie-alpha',
+          province: 'QC',
+          party: 'Bloc',
+          postalCode: 'K1A 0A6',
+          limit: 101,
+        }),
+        searchMembersTool,
+      );
+      expect(data).toMatchObject({
+        total: 1,
+        cap: 100,
+        members: [{ personId: '2' }],
+        notice: expect.stringContaining('100'),
+      });
+    });
+    it.each([{ includeFormer: true }, { parliament: 45 }])(
+      'rejects an office with %j before any request',
+      async (input) => {
+        const result = await call({ ...input, office: 'Minister' });
+        expect(result.structuredContent).toMatchObject({
+          error: { data: { reason: 'unsupported_historical_filter', retryable: false } },
+        });
+        expect(JSON.stringify(result.content)).toContain('office');
+        expect(http.calls).toHaveLength(0);
+      },
+    );
+    it('offers a shorter published title on a true miss', async () => {
+      feeds();
+      expect(
+        parity(await call({ office: 'Minister of Defence' }), searchMembersTool),
+      ).toMatchObject({
+        total: 0,
+        members: [],
+        notice: expect.stringContaining('National Defence'),
+      });
+    });
+    it('labels partial counts even past the last row and preserves a refusal when no match survives', async () => {
+      feeds(() => new Response('private', { status: 403 }));
+      for (const offset of [0, 1]) {
+        const data = parity(await call({ office: 'whip', offset }), searchMembersTool);
+        expect(data).toMatchObject({
+          total: 1,
+          shown: 1 - offset,
+          notice: expect.stringContaining('speaker-and-other-presiding-officers'),
+        });
+        expect(data.notice).toContain('incomplete');
+      }
+      const result = await call({ office: 'whip', party: 'Conservative' });
+      expect(result.structuredContent).toMatchObject({
+        error: {
+          code: JsonRpcErrorCode.ServiceUnavailable,
+          message: expect.stringContaining('speaker-and-other-presiding-officers'),
+          data: {
+            reason: 'upstream_blocked',
+            status: 403,
+            retryable: false,
+            recovery: { hint: expect.stringContaining('OurCommons') },
+          },
+        },
+      });
+      expect(JSON.stringify(result.content)).toContain('speaker-and-other-presiding-officers');
+      expect(JSON.stringify(result)).not.toContain('private');
+    });
+    it('propagates caller cancellation even after a match', async () => {
+      const controller = new AbortController();
+      feeds(() => {
+        controller.abort();
+        return new Response('');
+      });
+      const result = await settle(
+        runToolContract(
+          searchMembersTool,
+          { office: 'whip' },
+          { context: { signal: controller.signal } },
+        ),
+      );
+      expect(result.structuredContent).toMatchObject({
+        error: {
+          code: JsonRpcErrorCode.RequestCancelled,
+          message: expect.stringContaining('Caller cancelled'),
+        },
+      });
     });
   });
   it.each([{ limit: 0 }, { limit: 10_001 }, { offset: -1 }])(
