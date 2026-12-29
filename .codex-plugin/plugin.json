@@ -15,7 +15,7 @@
   "interface": {
     "displayName": "canada-parliament-mcp-server",
     "shortDescription": "Track Canadian federal bills, MPs, House votes, and Hansard speeches via MCP. STDIO or Streamable HTTP.",
-    "longDescription": "Follow Canadian federal legislation from official LEGISinfo bill searches through stages, earlier versions, recorded House divisions, publications and their text, and enacted statute citations. Search current House MPs by name, riding, or postal code, past Parliaments' official rosters, and OpenParliament's historical name index, inspect dated memberships and bounded member activity, and retrieve indexed House Hansard speeches by speaker, bill, date, or literal English or French text. Responses retain source provenance, unavailable fields, and explicit continuations. Public upstreams require no API key; parliamentary data remains subject to its source reuse terms.",
+    "longDescription": "Find Canadian federal bills by subject or sponsor and follow them through stages, earlier versions, House divisions, published text and statute citations. Find sitting MPs by office, name, riding or postal code. Check House roles, committee appointments, past seats, caucuses and ballots. Search official rosters, OpenParliament’s historical name index and English or French House Hansard. Results include source records, coverage gaps and paging information. Public sources require no API key. Parliamentary data remains subject to its source reuse terms.",
     "developerName": "cyanheads",
     "category": "research",
     "capabilities": ["Read"],

@@ -1,23 +1,23 @@
 ---
 name: canada-parliament-guide
-description: Use canparl_* tools to trace a Canadian federal bill through its versions and House divisions, read a bill version's text, find an MP by postal code, establish an MP's recorded ballot, or research historical Hansard evidence. Guides session identity, division selection, source coverage, and conclusions about missing activity.
+description: Use canparl_* tools to research Canadian federal bills by subject or sponsor, trace versions and divisions, check an MP’s ballot, offices or committee work, find MPs by postal code, or investigate historical Hansard evidence. Covers official IDs, source coverage and missing activity.
 license: Apache-2.0
 metadata:
   author: "cyanheads"
-  version: "1.6"
+  version: "1.7"
 ---
 
 ## Scope
 
-Use this guide when a parliamentary question needs evidence from more than one record: a bill's progress and votes, an MP's ballot on a particular motion, or speeches associated with legislation. Bills cover both chambers; member, division, and speech tools cover the House. Standalone Senate proceedings, committees, and provincial legislatures require other sources.
+Use this guide when a parliamentary question needs evidence from more than one record: a bill's progress and votes, an MP's ballot on a particular motion, or speeches associated with legislation. Bills cover both chambers; member, division, and speech tools cover the House. Standalone Senate proceedings, committee proceedings, and provincial legislatures require other sources.
 
 ## Identifiers
 
 Keep a bill's returned session and billCode together throughout the investigation, including any suffix letter. Carry that session with each division number obtained from canparl_get_bill or canparl_search_votes; a number alone does not identify the historical division.
 
-For a member profile, pass the returned canparl_search_members detailLookup to canparl_get_member. For a historical division participant, the ballot row's personId can filter canparl_get_vote directly and, for members of the 36th Parliament onward, also opens their profile in canparl_get_member. A personId is never an OpenParliament slug: canparl_search_bills sponsor, canparl_search_speeches politician, and canparl_get_member slug read a personId only for a current MP. Any other digit-only value is an OpenParliament ID, so an answer for a former MP's personId can silently be another politician's. When the notice says the value is also a former MP's personId, call canparl_get_member with that personId and pass its member.slug where one is returned; a null slug means the server could not verify a profile. Check unavailable before drawing conclusions about coverage.
+For a member profile, pass the returned canparl_search_members detailLookup to canparl_get_member. For a historical division participant, the ballot row's personId can filter canparl_get_vote directly and, for members of the 36th Parliament onward, also opens their profile in canparl_get_member. A personId is never an OpenParliament slug: canparl_search_bills sponsor, canparl_search_speeches politician, and canparl_get_member slug read a personId only for a current MP. Any other digit-only value is an OpenParliament ID, so an answer for a former MP's personId can silently be another politician's. For a former MP’s speeches, call canparl_get_member with the official personId and use member.slug as politician if available. A null slug means the server could not verify an OpenParliament profile. Check unavailable before drawing conclusions about coverage.
 
-Use a bill sponsor's personId with canparl_get_member when sponsor.chamber is House. A Senate sponsor's official personId belongs to the Senate, outside the member, division, and speech tools.
+Use sponsor.personId from canparl_get_bill as sponsorPersonId in canparl_search_bills for either chamber. A former MP’s official personId works even without a slug. Only a House sponsor can be looked up in canparl_get_member. Keep the official ID in its own field even if it looks like a slug. In session 38-1, sponsorPersonId 1463 finds Jim Abbott’s C-357, while sponsor 1463 identifies Wendy Walker.
 
 For a name-only miss on the current roster, check the notice for nearby names and their personIds, then verify the intended person.
 
@@ -35,11 +35,17 @@ For a name-only miss on the current roster, check the notice for nearby names an
 
 ## Workflows
 
+### Find a bill by subject
+
+Try keywords in canparl_search_bills when the subject may be absent from the title. Search French wording with language fr and English wording with en. Use quotes for phrases and uppercase OR for alternatives. For example, try `"affordable housing"` when housing also finds house. Keep the session and filters fixed while paging. A fresh search can reorder hits, so compare session and billCode before combining pages or language searches.
+
+Before quoting a hit, choose a publication in canparl_get_bill and check it with canparl_get_bill_text. A keyword hit need not occur in that version. Distinguish the short dossier text in summary, the Library’s separate analysis linked by legislativeSummaryUrl, and the printed bill’s own summary in the introduction segment.
+
 ### Trace a bill and an MP's ballot
 
 Resolve the intended session, find the bill, and retain its complete identity. Read canparl_get_bill; if it returns an outline, retrieve the sections needed for the question before describing the bill's progress. Use its divisions or canparl_search_votes to discover candidate House votes, then inspect the relevant division with canparl_get_vote.
 
-Resolve the MP independently and filter that division's ballots using the official personId. The filtered ballot page answers the individual question; the division's tally and party totals describe the full vote. If no recorded ballot appears, report that absence without inventing a reason for nonparticipation. A member who voted while paired reads Yea or Nay with paired (canparl_get_vote) or officialPaired (canparl_get_member) true, and appears under ballot Paired; such members count in both a division's yea or nay and its paired, so do not add yea, nay, and paired to reach a total.
+Resolve the MP independently and filter that division's ballots using the official personId. The filtered ballot page answers the individual question; the division's tally and party totals describe the full vote. If the page is empty, repeat with the same personId and ballot `Didn't vote`. A match means the roster places the MP in a seat at division time with no recorded participation. That can include the Speaker or someone recently elected. Never infer attendance, abstention or motive. A miss can reflect a gap in the roster when an MP left and returned in the same Parliament. A member who voted while paired reads Yea or Nay with paired (canparl_get_vote) or officialPaired (canparl_get_member) true, and appears under ballot Paired; such members count in both a division's yea or nay and its paired, so do not add yea, nay, and paired to reach a total.
 
 For a member-centred question spanning several divisions, canparl_get_member's official ballot activity can be scoped to a session and bill. Official ballots page up to 100 per call, and recentVotes.total is the exact count of the session's ballots after the bill filter, so one call sizes a session's record. Each ballot carries its division's yeas, nays, and paired tallies, which tell a unanimous division from a split one without a canparl_get_vote call per row. Follow nextOffset until hasMore is false before summarizing. A member without one official personId reads OpenParliament ballots instead: 10 per call, with no total and no division type. Inspect each returned division's subject before grouping the ballots into a claim about legislative support.
 
@@ -65,6 +71,12 @@ Sections are never split, and one section can be very large: a single section of
 
 On bill_text_timeout, retry shortly with the same publication and language. The viewer may take longer to prepare an uncached version.
 
+### Find a minister or check an MP’s committee role
+
+Use office in canparl_search_members for current House office holders. A title can also match a parliamentary secretary. Check the complete matching titles and any missing-feed notice before naming a holder. Try a distinctive fragment such as `National Defence` if a shorter title misses.
+
+The office feeds exclude committee appointments. To check whether a particular MP chaired a committee, pass their detailLookup to canparl_get_member. Match committees by name, session, role and date. A chair can have a second row as a member. Keep separate intervals. A gap in committees or caucuses may reflect limited coverage. Use terms to establish service and dated caucuses to check a switch within a term.
+
 ### Find an MP by postal code
 
 Pass the complete postal code to canparl_search_members postalCode. It returns the sitting MPs whose ridings contain the code, more than one when the code spans ridings, and an empty page with a notice for an unassigned code or a vacant riding. It reads the current roster only and cannot name who represented a code in an earlier Parliament; for that, search that Parliament's roster with parliament and the riding name. Pass the row's detailLookup to canparl_get_member.
@@ -89,4 +101,4 @@ When the Parliament is known (36th onward), use canparl_search_members with parl
 
 For a historical caucus, check the division's byParty or the relevant Parliament's roster. The parties topic in canparl_list_reference marks what the current roster contains. An unobserved label such as PC can still work on a past roster.
 
-For bill sponsorship history, page sponsoredBills newest first by introduced date, with undated bills last. Use its exact index total when the section is available.
+For a particular session use sponsorPersonId, especially when profile_not_verified prevents an OpenParliament lookup. For the history indexed by OpenParliament, page sponsoredBills newest first by introduced date, with undated bills last. Its total counts that index only.

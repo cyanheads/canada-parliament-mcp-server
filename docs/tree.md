@@ -1,6 +1,6 @@
 # canada-parliament-mcp-server - Directory Structure
 
-Generated on: 2026-12-21 04:13:33
+Generated on: 2026-12-29 04:14:19
 
 ```text
 canada-parliament-mcp-server/
@@ -135,7 +135,6 @@ canada-parliament-mcp-server/
 │   ├── lint-mcp.ts
 │   ├── lint-packaging.ts
 │   ├── list-skills.ts
-│   ├── prune-musl-packages.ts
 │   ├── release-github.ts
 │   └── tree.ts
 ├── skills/
@@ -247,6 +246,12 @@ canada-parliament-mcp-server/
 │   │   │   │   ├── k0a1l0.xml
 │   │   │   │   ├── k1a0a6.xml
 │   │   │   │   └── z9z9z9.xml
+│   │   │   ├── roles/
+│   │   │   │   ├── 1463.xml
+│   │   │   │   ├── 49344.xml
+│   │   │   │   ├── 7904.xml
+│   │   │   │   ├── 89408.xml
+│   │   │   │   └── 89449.xml
 │   │   │   ├── rosters/
 │   │   │   │   ├── all.xml
 │   │   │   │   ├── current.xml

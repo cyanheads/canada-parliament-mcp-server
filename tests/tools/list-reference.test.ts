@@ -182,7 +182,10 @@ describe('canparl_list_reference production contract', () => {
           expect.objectContaining({ value: 'Bloc', observed: null }),
           expect.objectContaining({ value: 'Green', observed: null }),
         ]);
-      if (topic === 'vote_results') expect(JSON.stringify(entries)).toContain('Passed/Failed/Tie');
+      if (topic === 'vote_results') {
+        expect(JSON.stringify(entries)).toContain('Passed/Failed/Tie');
+        expect(JSON.stringify(entries)).toContain("Didn't vote");
+      }
     },
   );
   it.each(['bill_types', 'bill_statuses', 'vote_results', 'vote_document_types', 'parties'])(

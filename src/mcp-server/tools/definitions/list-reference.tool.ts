@@ -265,9 +265,9 @@ export const listReferenceTool = tool('canparl_list_reference', {
             observed: observedKeys.has(vocabularyKey(value)),
             description:
               input.topic === 'vote_results'
-                ? 'Official division result. OpenParliament uses Passed/Failed/Tie for results and Yes/No/Paired/Didn’t vote for ballots; official participant feeds do not list nonvoters.'
+                ? "Official division result. OpenParliament uses Passed/Failed/Tie for results and Yes/No/Paired/Didn't vote for ballots. On canparl_get_vote, Didn't vote infers roster members missing from the official participant feed."
                 : input.topic === 'parties'
-                  ? 'Valid caucus filter even when absent from the current House roster (observed=false). Historical coverage is partial. canparl_get_vote also accepts caucuses recorded in the selected division.'
+                  ? "Valid caucus filter even when absent from the current House roster (observed=false). Historical coverage is partial. canparl_get_vote also accepts caucuses from the selected division, or its Parliament roster for Didn't vote."
                   : 'Canonical source label; catalog labels remain valid filters even when no selected-session record uses them.',
           });
         if (input.topic === 'parties')
