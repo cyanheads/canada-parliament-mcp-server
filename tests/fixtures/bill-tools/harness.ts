@@ -2,9 +2,9 @@
  * @fileoverview Network fixtures and CommonMark oracle for bill tool contracts.
  * @module tests/fixtures/bill-tools/harness
  */
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createFetchMock } from '@cyanheads/mcp-ts-core/testing';
+import { parseHTML } from 'linkedom';
 import { expect, vi } from 'vitest';
 import type { JsonRecord } from '@/domain/schemas.js';
 import { responseBytes } from '@/mcp-server/tools/definitions/_format.js';
@@ -13,7 +13,7 @@ import {
   disposeOpenParliamentService,
   initOpenParliamentService,
 } from '@/services/openparliament/index.js';
-import { decodeBun, decodeBunFields, expectExact } from '../markdown-decode.js';
+import { decodeBun, decodeBunFields, expectExact, renderBun } from '../markdown-decode.js';
 
 export { expectExact } from '../markdown-decode.js';
 
@@ -109,31 +109,25 @@ export function sessions(http: ReturnType<typeof createFetchMock>, values = ['45
   });
 }
 
-interface Parsed {
-  images: unknown[];
-  links: { text: string; href: string }[];
-  text: string;
+interface MarkdownElement {
+  getAttribute(name: string): string | null;
+  textContent: string | null;
 }
-/** Actual CommonMark text callbacks and DOM destinations, not string matching Markdown. */
-export function parseMarkdown(markdown: string): Parsed {
-  return JSON.parse(
-    execFileSync(
-      'bun',
-      [
-        '-e',
-        `
-const markdown = await Bun.stdin.text();
-const result = { text: '', links: [], images: [] };
-Bun.markdown.render(markdown, { text(value) { result.text += value; return value; } });
-const { parseHTML } = await import('linkedom');
-const { document } = parseHTML(Bun.markdown.html(markdown));
-result.links = [...document.querySelectorAll('a')].map(a => ({text:a.textContent,href:a.getAttribute('href')}));
-result.images = [...document.querySelectorAll('img')].map(img => ({text:img.getAttribute('alt'),src:img.getAttribute('src')}));
-console.log(JSON.stringify(result));`,
-      ],
-      { input: markdown, encoding: 'utf8' },
-    ),
-  ) as Parsed;
+/** Actual CommonMark text callbacks and DOM destinations. */
+export function parseMarkdown(markdown: string) {
+  const { html, text } = renderBun(markdown);
+  const { document } = parseHTML(html);
+  return {
+    text,
+    links: Array.from(document.querySelectorAll('a'), (link: MarkdownElement) => ({
+      text: link.textContent,
+      href: link.getAttribute('href'),
+    })),
+    images: Array.from(document.querySelectorAll('img'), (image: MarkdownElement) => ({
+      text: image.getAttribute('alt'),
+      src: image.getAttribute('src'),
+    })),
+  };
 }
 const textOf = (blocks: readonly { type: string; text?: string }[]) =>
   blocks

@@ -2,7 +2,6 @@
  * @fileoverview CommonMark parser assertions for recursive lossless result rendering.
  * @module tests/tools/format.test
  */
-import { execFileSync } from 'node:child_process';
 import { tool, z } from '@cyanheads/mcp-ts-core';
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { runToolContract } from '@cyanheads/mcp-ts-core/testing';
@@ -17,6 +16,7 @@ import {
   renderValue,
   responseBytes,
 } from '@/mcp-server/tools/definitions/_format.js';
+import { parseMarkdown } from '../fixtures/bill-tools/harness.js';
 import { expectLinearCpu } from '../fixtures/cpu-timing.js';
 import {
   decodeBun,
@@ -27,30 +27,6 @@ import {
   warmBun,
 } from '../fixtures/markdown-decode.js';
 
-interface ParsedMarkdown {
-  images: { text: string; src: string }[];
-  links: { text: string; href: string }[];
-  text: string;
-}
-
-/** Use Bun's actual CommonMark engine; callbacks receive already decoded nodes. */
-function parseMarkdown(markdown: string): ParsedMarkdown {
-  const script = `
-const markdown = await Bun.stdin.text();
-const result = { text: '', links: [], images: [] };
-Bun.markdown.render(markdown, {
-  text(value) { result.text += value; return value; }
-});
-const { parseHTML } = await import('linkedom');
-const { document } = parseHTML(Bun.markdown.html(markdown));
-result.links = [...document.querySelectorAll('a')].map(a => ({ text: a.textContent, href: a.getAttribute('href') }));
-result.images = [...document.querySelectorAll('img')].map(img => ({ text: img.getAttribute('alt'), src: img.getAttribute('src') }));
-console.log(JSON.stringify(result));
-`;
-  return JSON.parse(
-    execFileSync('bun', ['-e', script], { input: markdown, encoding: 'utf8' }),
-  ) as ParsedMarkdown;
-}
 const text = (value: JsonRecord) => formatResult(value)[0]?.text ?? '';
 /** Both parsers rebuild the rendered record exactly; returns the Bun decode for link checks. */
 function roundTrip(value: JsonRecord, markdown = text(value)) {

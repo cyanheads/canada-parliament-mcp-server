@@ -7,6 +7,7 @@
  * @module tests/fixtures/markdown-decode
  */
 import { execFileSync } from 'node:child_process';
+import { z } from '@cyanheads/mcp-ts-core';
 import { type Node as CommonMarkNode, Parser } from 'commonmark';
 import { parseHTML } from 'linkedom';
 import { expect } from 'vitest';
@@ -64,29 +65,44 @@ const define = (target: JsonRecord, key: string, value: JsonValue) =>
     configurable: true,
   });
 
-const rendered = new Map<string, string>();
+const renderedDocument = z.object({ html: z.string(), text: z.string() });
+const rendered = new Map<string, z.infer<typeof renderedDocument>>();
 /**
- * Render documents to HTML with the `bun` binary's CommonMark engine, so both test lanes parse
- * with it; one subprocess serves a whole batch and later decodes of those documents reuse it.
+ * Capture both the text callbacks and HTML from Bun's CommonMark engine in one pass per
+ * batch. Both runtimes reuse the render when checking the same response on each surface.
  */
 export function warmBun(markdowns: readonly string[]): void {
   const pending = [...new Set(markdowns)].filter((markdown) => !rendered.has(markdown));
   if (!pending.length) return;
-  const html = JSON.parse(
-    execFileSync(
-      'bun',
-      [
-        '-e',
-        'const docs = JSON.parse(await Bun.stdin.text()); process.stdout.write(JSON.stringify(docs.map((doc) => Bun.markdown.html(doc))));',
-      ],
-      { input: JSON.stringify(pending), encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 },
-    ),
-  ) as string[];
-  for (const [index, markdown] of pending.entries()) rendered.set(markdown, html[index] as string);
+  const documents = renderedDocument
+    .array()
+    .length(pending.length)
+    .parse(
+      JSON.parse(
+        execFileSync(
+          'bun',
+          [
+            '-e',
+            `const docs = JSON.parse(await Bun.stdin.text());
+        process.stdout.write(JSON.stringify(docs.map((doc) => {
+          let text = '';
+          Bun.markdown.render(doc, { text(value) { text += value; return value; } });
+          return { text, html: Bun.markdown.html(doc) };
+        })));`,
+          ],
+          { input: JSON.stringify(pending), encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 },
+        ),
+      ),
+    );
+  for (const [index, markdown] of pending.entries()) rendered.set(markdown, documents[index]!);
+}
+/** Reuse Bun's render for DOM destination checks and structural decoding. */
+export function renderBun(markdown: string) {
+  warmBun([markdown]);
+  return rendered.get(markdown)!;
 }
 function fragment(markdown: string): DomNode {
-  warmBun([markdown]);
-  const { document } = parseHTML(`<div id="root">${rendered.get(markdown)}</div>`);
+  const { document } = parseHTML(`<div id="root">${renderBun(markdown).html}</div>`);
   return document.getElementById('root') as unknown as DomNode;
 }
 function tag(node: DomNode): string {
