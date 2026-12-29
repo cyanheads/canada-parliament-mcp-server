@@ -2,6 +2,10 @@
 
 All notable changes to this project. Each entry links to its full per-version file in [changelog/](changelog/).
 
+## [0.4.4](changelog/0.4.x/0.4.4.md) — 2026-12-28
+
+Search bills by keyword or official sponsor, look up MPs’ appointments and identify seated members without a recorded ballot on a House division.
+
 ## [0.4.3](changelog/0.4.x/0.4.3.md) — 2026-12-20
 
 See who gave the designated sponsor and response speeches at each House and Senate bill stage.
